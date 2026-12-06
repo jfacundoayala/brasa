@@ -16,7 +16,7 @@ Para recorrer brasa en 3 minutos y comprobar cada cosa que se muestra. Corre en 
 
 ```bash
 cd relayer && npm ci
-node src/index.mjs reportar-stellar --publico --simular
+node src/index.mjs reportar --publico --simular
 ```
 
 **Si falla la red:** el video ([youtu.be/Kv2nUGe9D3A](https://youtu.be/Kv2nUGe9D3A)) muestra el recorrido con la primera versión, y los tests del oráculo corren con los datos guardados en el repo.

@@ -22,7 +22,7 @@ Todas las cuentas las opera el equipo y son de prueba.
 
 ## Primera versión (Avalanche Fuji, red de prueba)
 
-> **Fuente de verdad:** `web/public/deployment.fuji.json`. La web y el relayer leen ese archivo. Los roles de esta tabla se leyeron del contrato el 13/11/2026 (`oracle0()`, `oracle1()`, `treasury()`, `federation()`, `feeBps()`).
+> **Fuente de verdad:** [`avalanche/despliegues/`](../../avalanche/despliegues/), donde quedaron los archivos de despliegue que leían la web y el oráculo de esa versión. Los roles de esta tabla se leyeron del contrato el 13/11/2026 (`oracle0()`, `oracle1()`, `treasury()`, `federation()`, `feeBps()`).
 > Si este documento y la cadena no coinciden, vale la cadena.
 
 ## Contrato vigente (v3, desplegado el 13/11)
@@ -30,7 +30,7 @@ Todas las cuentas las opera el equipo y son de prueba.
 |---|---|
 | BrasaFund v3 | [`0x96b950d62Cae3eE39c5325144c78d0CBDA9d6057`](https://build.avax.network/explorer/fuji/c-chain/address/0x96b950d62Cae3eE39c5325144c78d0CBDA9d6057) · [código verificado en Sourcify](https://sourcify.dev/server/repo-ui/43113/0x96b950d62Cae3eE39c5325144c78d0CBDA9d6057) |
 | Bloque de despliegue | 60986787 |
-| Archivo de despliegue | `web/public/deployment.fuji-v3.json` |
+| Archivo de despliegue | `avalanche/despliegues/deployment.fuji-v3.json` |
 | Donación mínima | 0,01 USDC |
 | Costo por hectárea y reparto | 400 USD · 80 % cuarteles asignados, 20 % asistencia |
 | Demoras | Hoy, en Fuji: 10 minutos para un alta y 10 minutos para rotar una clave. Paso siguiente, en el piloto: 72 h y 48 h |

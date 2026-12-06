@@ -46,7 +46,7 @@ Un incendio que todavía no cumple la persistencia queda en espera y se vuelve a
 **Resultados:**
 - **Prueba histórica:** con los focos de Salta de 2012 a 2025, las capas bajan los días con pago posible de 1.088 a 110.
 - **Pago de punta a punta en Stellar, 19/11:** dos reportes de 6 y 5 focos, el contrato tomó 5 y calculó la meta. El fondo de la zona pasó de 950 a 670 USDC en una transacción: 210 al cuartel y 70 a la asistencia. Ese día no había incendios en Salta, así que los focos de la prueba se cargaron a mano; con los datos reales del día el oráculo contó cero y no envió nada.
-- **Tests:** 32 del contrato y 63 del oráculo.
+- **Tests:** 32 del contrato y 65 del oráculo.
 
 ## Por qué blockchain
 
@@ -75,17 +75,17 @@ Oráculo y web, con Node 22, sin claves ni `.env`:
 
 ```bash
 npm run instalar          # dependencias
-npm run test:relayer      # 63 tests del oráculo
+npm run test:relayer      # 65 tests del oráculo
 ```
 
 Ver qué contaría hoy el oráculo con los datos públicos de la NASA, sin enviar nada:
 
 ```bash
 cd relayer
-node src/index.mjs reportar-stellar --publico --simular
+node src/index.mjs reportar --publico --simular
 ```
 
-Más detalle: [`stellar/README.md`](stellar/README.md).
+Cómo reportar un incendio con cada oráculo en su máquina, verificar un pago o desplegar otro contrato: [`docs/tecnico/CORRER-EN-LOCAL.md`](docs/tecnico/CORRER-EN-LOCAL.md). El contrato: [`stellar/README.md`](stellar/README.md).
 
 ## Real vs simulado
 
@@ -128,15 +128,16 @@ flowchart LR
 stellar/     el contrato brasa-fund (Rust) y sus 32 tests
 relayer/     el oráculo
   src/         firms.mjs (baja y filtra FIRMS), capas.mjs (las seis capas), incendios.mjs (agrupa
-               y cruza los satélites), stellar.mjs (arma y envía los reportes), verificar.mjs (huella),
-               retroprueba.mjs (prueba histórica), index.mjs (comandos)
+               y cruza los satélites), stellar.mjs (firma y envía los reportes), verificar.mjs (huella),
+               buzon.mjs (junta las firmas de los dos oráculos), retroprueba.mjs (prueba histórica),
+               index.mjs (comandos)
   analisis/    cómo se arma el mapa de uso del suelo
   sample-data/ focos reales guardados y los mapas de fuentes fijas y uso del suelo
 web/         Next.js + MapLibre + React Three Fiber + Stellar Wallets Kit
-  lib/         stellar.ts (lectura del contrato y donación), formula.ts (meta por incendio),
+  lib/         stellar.ts (lectura del contrato y donación), chain.ts (tipos y formato), formula.ts (meta por incendio),
                goes.ts (avisos GOES-19), cuarteles.ts, zonas.ts, orbita.ts
 docs/        producto, técnico, seguridad, legal, presentación e identidad
-avalanche/   la primera versión del contrato, en Solidity (ver abajo)
+avalanche/   la primera versión del contrato, en Solidity. Es un archivo: nada de lo demás la usa (ver abajo)
 .github/     plantilla de pull request y el revisor de enlaces
 ```
 
@@ -151,7 +152,7 @@ avalanche/   la primera versión del contrato, en Solidity (ver abajo)
 
 ## Primera versión
 
-La primera versión del contrato se escribió en Solidity y se probó en Avalanche Fuji durante el hackathon. Con ella se hizo, el 12/11/2026, un pago con datos reales del día: los dos satélites confirmaron 10 focos y el fondo pagó en una transacción a dos cuarteles y a la asistencia. El código sigue en [`avalanche/`](avalanche/), con sus 116 tests, y las direcciones y transacciones en [`DIRECCIONES.md`](docs/tecnico/DIRECCIONES.md). El [video](https://youtu.be/Kv2nUGe9D3A) muestra esa versión.
+La primera versión del contrato se escribió en Solidity y se probó en Avalanche Fuji durante el hackathon. Con ella se hizo, el 12/11/2026, un pago con datos reales del día: los dos satélites confirmaron 10 focos y el fondo pagó en una transacción a dos cuarteles y a la asistencia. El código sigue en [`avalanche/`](avalanche/README.md), con sus 116 tests, y las direcciones y transacciones en [`DIRECCIONES.md`](docs/tecnico/DIRECCIONES.md). El oráculo y la web ya no hablan con ese contrato. El [video](https://youtu.be/Kv2nUGe9D3A) muestra esa versión.
 
 ## Estado a noviembre de 2026
 

@@ -9,9 +9,9 @@ Antes de publicarlo en la red de prueba se revisó con las guías de seguridad p
 - Las demoras se podían fijar en cero. Ahora tienen un mínimo de 1 hora.
 - Una zona se podía crear sin tope por incendio. Ahora el tope es obligatorio.
 
-Tests: 32 del contrato y 63 del oráculo.
+Tests: 32 del contrato y 65 del oráculo.
 
-Lo que sigue en este documento es la historia de la primera versión del contrato, escrita en Solidity.
+Lo que sigue en este documento es la historia de la primera versión del contrato, escrita en Solidity ([`avalanche/`](../../avalanche/README.md)).
 
 El contrato pasó por varias rondas de revisión antes de la entrega, propias y con herramientas de análisis externas. Cada hallazgo corregido quedó cubierto por un test que corre en cada cambio.
 
