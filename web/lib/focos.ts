@@ -4,6 +4,11 @@ import type { Focos } from "./chain";
 // y el que viaja con ella, así un dato nuevo no obliga a volver a publicar la web.
 const REMOTO = "https://raw.githubusercontent.com/jfacundoayala/brasa/datos/focos.json";
 
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const coordenadas = (p: { lat?: unknown; lon?: unknown } | null) => !!p && num(p.lat) && num(p.lon) && Math.abs(p.lat as number) <= 90 && Math.abs(p.lon as number) <= 180;
+
+// El archivo remoto sale de una rama del repositorio: se revisa cada elemento antes de usarlo, porque partes
+// de él terminan dibujadas en el mapa. Un archivo con un solo elemento raro se descarta entero.
 const valido = (f: unknown): f is Focos => {
   const x = f as Focos | null;
   return (
@@ -13,6 +18,8 @@ const valido = (f: unknown): f is Focos => {
     typeof x.datosGuardados === "boolean" &&
     Array.isArray(x.focos) &&
     Array.isArray(x.incendios) &&
+    x.incendios.every((i) => coordenadas(i) && [1, 2, 3].includes(i.nivel) && num(i.areaHa)) &&
+    x.focos.every(coordenadas) &&
     !!x.conteo &&
     !!x.zona
   );

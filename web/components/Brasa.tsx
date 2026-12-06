@@ -15,6 +15,7 @@ import {
   fmtUsdc,
   loadZone,
   parseUsdc,
+  normalizarMonto,
   quoteSplit,
   type Reparto,
   txUrl,
@@ -164,7 +165,7 @@ export default function Brasa() {
   // Reparto que cotiza el contrato (aporte, comisión y total)
   const monto = useMemo(() => {
     try {
-      const v = parseUsdc(amount.replace(",", "."));
+      const v = parseUsdc(normalizarMonto(amount));
       return v > 0n ? v : null;
     } catch {
       return null;

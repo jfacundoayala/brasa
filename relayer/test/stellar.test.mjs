@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
-import { MAX_FOCOS, autorizarReporte, despliegue, errorDelContrato, invocacionDeReporte, leerFirma, reporteDeScVal, reporteScVal } from "../src/stellar.mjs";
+import { MAX_FOCOS, esperarTransaccion, autorizarReporte, despliegue, errorDelContrato, invocacionDeReporte, leerFirma, reporteDeScVal, reporteScVal } from "../src/stellar.mjs";
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const json = (...ruta) => JSON.parse(readFileSync(resolve(raiz, ...ruta), "utf8"));
@@ -77,4 +77,21 @@ test("los errores del contrato se muestran con su nombre", () => {
   assert.match(errorDelContrato("HostError: Error(Contract, #15)\n..."), /^NoResponders: la federación/);
   assert.equal(errorDelContrato("Error(Contract, #3)"), "ZoneExists");
   assert.equal(errorDelContrato("otra cosa"), "otra cosa");
+});
+
+test("una firma con el reporte mal escrito se rechaza, aunque la autorización sea buena", async () => {
+  const f = await autorizarReporte(dep, reporte(), Keypair.random().secret(), 5_000_000);
+  assert.ok(leerFirma(dep, f));
+  // "22" como texto firma lo mismo que 22, pero el archivo ya no muestra lo que se firmó tal cual.
+  assert.throws(() => leerFirma(dep, { ...f, reporte: { ...f.reporte, hotspots: "22" } }), /mal escrito/);
+  assert.throws(() => leerFirma(dep, { ...f, reporte: { ...f.reporte, dataHash: "0x" + f.reporte.dataHash } }), /mal escrito/);
+});
+
+test("la espera de una transacción termina: devuelve el resultado o corta con el hash", async () => {
+  let n = 0;
+  const entra = async () => (++n < 3 ? { status: "NOT_FOUND" } : { status: "SUCCESS" });
+  assert.equal((await esperarTransaccion(entra, "abc", { cadaMs: 1, maximoMs: 1000 })).status, "SUCCESS");
+  // La red nunca la encuentra, o directamente no contesta: no se queda esperando para siempre.
+  await assert.rejects(esperarTransaccion(async () => ({ status: "NOT_FOUND" }), "abc", { cadaMs: 1, maximoMs: 20 }), /no confirmó la transacción abc/);
+  await assert.rejects(esperarTransaccion(async () => { throw new Error("sin red"); }, "abc", { cadaMs: 1, maximoMs: 20 }), /no confirmó/);
 });

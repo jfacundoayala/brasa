@@ -195,6 +195,13 @@ export function cargarMapas(carpeta) {
   return { mascara: fijas.json, suelo: leerUsoDelSuelo(suelo.json), huellas: { fuentesFijas: fijas.huella, usoDelSuelo: suelo.huella } };
 }
 
+/** Hora UTC (en segundos) de una fila de FIRMS, o 0 si no se puede leer. */
+export function horaDeFila(f) {
+  const hh = String(f.acq_time).padStart(4, "0");
+  const t = Date.parse(`${f.acq_date}T${hh.slice(0, 2)}:${hh.slice(2)}:00Z`);
+  return Number.isFinite(t) ? Math.floor(t / 1000) : 0;
+}
+
 /** Capa 6, persistencia: el incendio tiene que verse en al menos estos días (UTC) distintos. */
 export const DIAS_MINIMOS = 2;
 
@@ -206,8 +213,8 @@ export const DIAS_MINIMOS = 2;
  *   -> que se vieron en `diasMin` días distintos -> el más grande.
  *   Un mismo píxel cuenta una vez por satélite, aunque lo vea en varias pasadas.
  *
- * Agrega `incendio` a cada resumen (los focos de ese sensor en el incendio elegido: es lo que se
- * reporta) y devuelve el detalle para mostrar y publicar. `enEspera` es el incendio más grande que
+ * Agrega a cada resumen `incendio` (los focos de ese sensor en el incendio elegido: es lo que se
+ * reporta) y `horaIncendio` (la detección más nueva de ese sensor en ese incendio: es el `data_time`) y devuelve el detalle para mostrar y publicar. `enEspera` es el incendio más grande que
  * ven los dos satélites pero todavía no cumple los días: no se paga hasta que persista.
  */
 export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS_MINIMOS } = {}) {
@@ -224,24 +231,28 @@ export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS
       const foco = { lat: Number(f.latitude), lon: Number(f.longitude), sensor: clave, fecha: "", dn: "" };
       todos.push(foco);
       const k = pixel(foco);
-      if (!vistas.has(k)) vistas.set(k, { dias: new Set(), pasadas: new Set() });
+      if (!vistas.has(k)) vistas.set(k, { dias: new Set(), pasadas: new Set(), ultima: 0 });
       vistas.get(k).dias.add(String(f.acq_date));
+      vistas.get(k).ultima = Math.max(vistas.get(k).ultima, horaDeFila(f));
       vistas.get(k).pasadas.add(`${clave}|${f.acq_date}|${f.acq_time}`);
     }
   }
   // Candidatos: grupos que ven los dos satélites. Si a uno le falta, no hay incendio confirmado.
   const candidatos = agrupar(unoPorPixel(todos)).map((grupo) => {
     const conteo = Object.fromEntries(sensores.map((x) => [x, 0]));
+    const ultima = Object.fromEntries(sensores.map((x) => [x, 0]));
     const dias = new Set();
     const pasadas = new Set();
     for (const f of grupo) {
       conteo[f.sensor]++;
       const v = vistas.get(pixel(f));
+      ultima[f.sensor] = Math.max(ultima[f.sensor], v.ultima);
       v.dias.forEach((d) => dias.add(d));
       v.pasadas.forEach((x) => pasadas.add(x));
     }
     return {
       conteo,
+      ultima,
       focos: Math.min(...Object.values(conteo)),
       tamanio: grupo.length,
       lat: +(grupo.reduce((t, f) => t + f.lat, 0) / grupo.length).toFixed(4),
@@ -255,6 +266,10 @@ export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS
   for (const clave of sensores) {
     porSensor[clave].enIncendio = mayor?.conteo[clave] ?? 0;
     datos[clave].incendio = porSensor[clave].enIncendio;
+    // Hora del dato que va al reporte: la detección más nueva de ESTE satélite dentro del incendio elegido.
+    // El contrato no paga dos veces con la misma hora, así que un pago nuevo exige que cada satélite
+    // vuelva a ver fuego en ese incendio (no alcanza con una detección suelta en otra parte de la provincia).
+    datos[clave].horaIncendio = mayor?.ultima[clave] ?? 0;
   }
   const resumen = (c) => c && { lat: c.lat, lon: c.lon, focos: c.focos, dias: c.dias, pasadas: c.pasadas };
   return { porSensor, incendio: resumen(mayor), enEspera: resumen(enEspera), diasMin };

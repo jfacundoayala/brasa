@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MARCA, comentarioDeFirma, firmaMasNueva, motivoParaEsperar } from "../src/buzon-lib.mjs";
 
+const AHORA = 1_800_100_000; // después de todas las firmas de estas pruebas
 const firma = (sensor, observedAt) => ({
   formato: "stellar-1",
   red: "testnet",
@@ -15,7 +16,7 @@ const firma = (sensor, observedAt) => ({
 test("buzón: el comentario publicado se vuelve a leer igual", () => {
   const f = firma(0, 1_800_000_000);
   const salida = JSON.stringify([{ user: { login: "grancobud" }, body: comentarioDeFirma(f, 0) }]);
-  assert.deepEqual(firmaMasNueva(salida, 0), f);
+  assert.deepEqual(firmaMasNueva(salida, 0, { ahora: AHORA }), f);
 });
 
 test("buzón: toma la firma más nueva del sensor pedido e ignora el resto", () => {
@@ -27,8 +28,8 @@ test("buzón: toma la firma más nueva del sensor pedido e ignora el resto", () 
   const salida =
     JSON.stringify([{ user: { login: "grancobud" }, body: comentarioDeFirma(vieja, 0) }, { user: { login: "grancobud" }, body: "hola" }, { user: { login: "grancobud" }, body: `${MARCA}\n\`\`\`json\n{roto\n\`\`\`` }]) +
     JSON.stringify([{ user: { login: "grancobud" }, body: comentarioDeFirma(nueva, 0) }, { user: { login: "grancobud" }, body: comentarioDeFirma(otroSensor, 1) }, { user: { login: "grancobud" }, body: comentarioDeFirma(viejo, 0) }]);
-  assert.equal(firmaMasNueva(salida, 0).reporte.observedAt, 1_800_003_600);
-  assert.equal(firmaMasNueva(salida, 1).reporte.sensor, 1);
+  assert.equal(firmaMasNueva(salida, 0, { ahora: AHORA }).reporte.observedAt, 1_800_003_600);
+  assert.equal(firmaMasNueva(salida, 1, { ahora: AHORA }).reporte.sensor, 1);
 });
 
 test("buzón: sin firmas o con salida inválida devuelve null", () => {
@@ -51,13 +52,28 @@ test("buzón: ignora firmas de cuentas que no son del equipo, aunque sean más n
     { user: { login: "alguien-externo" }, body: comentarioDeFirma(trampa, 1) },
     { body: comentarioDeFirma(trampa, 1) },
   ]);
-  assert.equal(firmaMasNueva(salida, 1).reporte.observedAt, 1_800_000_000);
+  assert.equal(firmaMasNueva(salida, 1, { ahora: AHORA }).reporte.observedAt, 1_800_000_000);
   assert.equal(firmaMasNueva(salida, 1, { autores: ["otro"] }), null);
 });
 
 test("buzón: con firmante esperado descarta las firmas que dicen venir de otra cuenta", () => {
   const f = firma(0, 1_800_000_000);
   const salida = JSON.stringify([{ user: { login: "jfacundoayala" }, body: comentarioDeFirma(f, 0) }]);
-  assert.ok(firmaMasNueva(salida, 0, { firmanteEsperado: f.firmante }));
-  assert.equal(firmaMasNueva(salida, 0, { firmanteEsperado: "GA3LGHTBATEO5ZPNUIUBPF7UYEQXKIN7FZ6PODL7WF2O3HLX5TOCOQRQ" }), null);
+  assert.ok(firmaMasNueva(salida, 0, { ahora: AHORA, firmanteEsperado: f.firmante }));
+  assert.equal(firmaMasNueva(salida, 0, { ahora: AHORA, firmanteEsperado: "GA3LGHTBATEO5ZPNUIUBPF7UYEQXKIN7FZ6PODL7WF2O3HLX5TOCOQRQ" }), null);
+});
+
+test("buzón: una firma falsa con hora enorme no tapa a la firma real", () => {
+  const real = firma(0, 1_800_000_000);
+  const futura = firma(0, 9_999_999_999); // "firmada" en el año 2286
+  const invalida = { ...firma(0, 1_800_050_000), autorizacion: "falsa" };
+  const salida = JSON.stringify([real, futura, invalida].map((f) => ({ user: { login: "grancobud" }, body: comentarioDeFirma(f, 0) })));
+  // Sin comprobar la firma, igual se descarta la que viene del futuro.
+  assert.equal(firmaMasNueva(salida, 0, { ahora: AHORA }).reporte.observedAt, 1_800_050_000);
+  // Comprobando la firma, queda solo la real. Un comprobador que tira error cuenta como firma inválida.
+  const valida = (f) => {
+    if (f.autorizacion === "falsa") throw new Error("no corresponde");
+    return true;
+  };
+  assert.equal(firmaMasNueva(salida, 0, { ahora: AHORA, valida }).reporte.observedAt, 1_800_000_000);
 });

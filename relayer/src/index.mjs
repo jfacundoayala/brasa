@@ -35,6 +35,16 @@ const raiz = resolve(aqui, "..", "..");
 
 const args = process.argv.slice(2);
 const orden = args[0];
+// Una opción mal escrita no se ignora: `reportar --simluar` enviaría una transacción de verdad.
+const OPCIONES = { "--live": 0, "--publico": 0, "--simular": 0, "--datos": 1, "--oraculo": 1, "--tx": 1, "--archivo": 1 };
+for (let i = 1; i < args.length; i++) {
+  if (!args[i].startsWith("--")) continue;
+  if (!(args[i] in OPCIONES)) {
+    console.error(`No conozco la opción ${args[i]}. Las que hay: ${Object.keys(OPCIONES).join(", ")}. No hice nada.`);
+    process.exit(2);
+  }
+  i += OPCIONES[args[i]];
+}
 const publico = args.includes("--publico");
 const vivo = args.includes("--live") || publico;
 const opcion = (nombre) => {
@@ -137,10 +147,12 @@ const MAX_REPORT_SPREAD = 3 * 3600;
 /** El contrato y la zona a los que se reporta. */
 function leerDespliegue() {
   const local = resolve(raiz, "stellar", "deployment.json");
-  const archivo = process.env.STELLAR_DEPLOYMENT_FILE ?? (existsSync(local) ? local : resolve(raiz, "web", "public", "deployment.stellar.json"));
+  const archivo = process.env.STELLAR_DEPLOYMENT_FILE || (existsSync(local) ? local : resolve(raiz, "web", "public", "deployment.stellar.json"));
   if (!existsSync(archivo)) throw new Error(`No encuentro ${archivo}.`);
   const dep = despliegue(JSON.parse(readFileSync(archivo, "utf8")));
   if (!dep.federacion) throw new Error(`A ${archivo} le falta la cuenta de la federación (se usa para leer el contrato).`);
+  // Se dice siempre a qué contrato se le habla: un stellar/deployment.json viejo pisa al publicado sin avisar.
+  console.log(`Contrato ${dep.contrato} en ${dep.red} (según ${archivo}).`);
   return dep;
 }
 
@@ -154,11 +166,12 @@ async function zonaConPoligono(dep) {
 
 /** El reporte de un sensor con los datos de esta corrida. */
 function armarReporte(dep, s, r, polygonHash, ahora) {
-  return { zoneId: dep.zona.id, polygonHash, sensor: s.id, hotspots: r.incendio, observedAt: ahora, dataTime: Math.min(r.ultimaDeteccionUtc, ahora), dataHash: r.dataHash, nombre: s.nombre, ultima: r.ultimaDeteccionUtc };
+  // La hora del dato es la de la detección más nueva de este satélite DENTRO del incendio elegido (ver capas.mjs).
+  return { zoneId: dep.zona.id, polygonHash, sensor: s.id, hotspots: r.incendio, observedAt: ahora, dataTime: Math.min(r.horaIncendio, ahora), dataHash: r.dataHash, nombre: s.nombre, ultima: r.horaIncendio };
 }
 
 function chequearFrescura(r, ahora, verbo) {
-  if (!r.ultima || ahora - r.dataTime > MAX_DATA_AGE) throw new Error(`${r.nombre}: el dato más nuevo de NASA es de hace más de 24 h (o no hay). No ${verbo}: el contrato lo rechazaría.`);
+  if (!r.ultima || ahora - r.dataTime > MAX_DATA_AGE) throw new Error(`${r.nombre}: la última vez que vio ese incendio fue hace más de 24 h (o no lo vio). No ${verbo}: el contrato lo rechazaría.`);
 }
 
 const horaActual = () => Math.floor(Date.now() / 1000) - 30; // margen por si el reloj local va adelantado
@@ -194,7 +207,7 @@ async function reportar() {
   }
   const { ORACLE0_SECRET, ORACLE1_SECRET, SENDER_SECRET } = process.env;
   if (!ORACLE0_SECRET || !ORACLE1_SECRET) throw new Error("Faltan ORACLE0_SECRET y ORACLE1_SECRET en el entorno.");
-  mostrarResultado(dep, await enviarReportes(dep, reportes, { oraculos: [ORACLE0_SECRET, ORACLE1_SECRET], remitente: SENDER_SECRET ?? ORACLE0_SECRET }));
+  mostrarResultado(dep, await enviarReportes(dep, reportes, { oraculos: [ORACLE0_SECRET, ORACLE1_SECRET], remitente: SENDER_SECRET || ORACLE0_SECRET }));
 }
 
 // --- Dos personas, dos claves: cada oráculo autoriza SU reporte en SU máquina y una cuenta cualquiera manda el par. ---
@@ -242,7 +255,8 @@ async function enviar() {
     const esperado = await leerOraculo(dep, dep.federacion, f.reporte.sensor);
     if (f.firmante !== esperado) throw new Error(`La firma del sensor ${f.reporte.sensor} es de ${f.firmante}, pero el contrato espera ${esperado}.`);
   }
-  const remitente = process.env.SENDER_SECRET ?? process.env.ORACLE0_SECRET ?? process.env.ORACLE1_SECRET;
+  // Con `||`: la plantilla .env trae las variables vacías, y una cadena vacía no es una clave.
+  const remitente = process.env.SENDER_SECRET || process.env.ORACLE0_SECRET || process.env.ORACLE1_SECRET;
   if (!remitente) throw new Error("Falta una clave para pagar la comisión de red (SENDER_SECRET).");
   console.log(`Envío ${pares.map((p) => p.f.reporte.hotspots).join(" y ")} focos, firmados por ${pares.map((p) => p.f.firmante).join(" y ")}.`);
   mostrarResultado(dep, await enviarAutorizados(dep, pares.map((p) => p.f.reporte), pares.map((p) => p.entrada), remitente));
@@ -268,8 +282,8 @@ async function verificarHash() {
     console.log(`Huellas (data_hash) recalculadas con ${origen}:`);
     for (const s of SENSORES) {
       const r = datos[s.clave];
-      const hora = r.ultimaDeteccionUtc ? new Date(r.ultimaDeteccionUtc * 1000).toISOString() : "sin datos";
-      console.log(`  ${s.nombre}: ${r.dataHash}  (dato más nuevo: ${hora})`);
+      const hora = r.horaIncendio ? new Date(r.horaIncendio * 1000).toISOString() : "sin incendio";
+      console.log(`  ${s.nombre}: ${r.dataHash}  (hora del dato, la última vez que vio el incendio: ${hora})`);
       console.log(`    ${textoCapas(s, capas.porSensor[s.clave])}`);
     }
     for (const l of textoIncendio()) console.log(`  ${l}`);
@@ -282,9 +296,12 @@ async function verificarHash() {
 
   const dep = leerDespliegue();
   const tx = await traerTransaccion(dep);
-  if (tx.successful === false) console.log("AVISO: esa transacción falló en la cadena; igual verifico lo que se envió.");
   const { contrato, reportes } = decodificarReportFire(tx.envelope_xdr, fraseDeRed(dep));
-  if (contrato !== dep.contrato) console.log(`AVISO: la transacción es de otro contrato (${contrato}), no del que figura en el despliegue (${dep.contrato}).`);
+  // Una transacción que falló, o de otro contrato, no es un pago del fondo aunque sus datos coincidan.
+  const fallo = tx.successful === false;
+  const ajeno = contrato !== dep.contrato;
+  if (fallo) console.log("AVISO: esa transacción falló en la cadena: no pagó nada. Igual comparo lo que se envió.");
+  if (ajeno) console.log(`AVISO: la transacción es de otro contrato (${contrato}), no del que figura en el despliegue (${dep.contrato}).`);
   const resultados = verificarReportes(reportes, datos);
 
   console.log(`Transacción ${tx.hash ?? tx.id} (contrato ${contrato}), comparada con ${origen}:`);
@@ -304,6 +321,9 @@ async function verificarHash() {
   }
   if (resultados.some((r) => !r.ok)) {
     console.log("Resultado: NO COINCIDE. Los datos que tenés no son los que usó el oráculo (o el reporte se armó con otros).");
+    process.exitCode = 1;
+  } else if (fallo || ajeno) {
+    console.log(`Resultado: NO ES UN PAGO DEL FONDO. Los datos coinciden, pero ${fallo ? "la transacción falló en la cadena" : "la transacción es de otro contrato"}.`);
     process.exitCode = 1;
   } else {
     console.log("Resultado: COINCIDE. El reporte en la cadena se armó exactamente con estos datos de NASA FIRMS.");

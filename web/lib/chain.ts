@@ -32,7 +32,7 @@ export type Focos = {
   fuente: string;
   zona: { nombre: string; bbox: [number, number, number, number]; poligono?: GeoJSON.Polygon | GeoJSON.MultiPolygon };
   /** confirmados: focos de alta confianza que el otro satélite también vio a menos de 2 km (solo NOAA-20 y NOAA-21). */
-  conteo: Record<Sensor, { total: number; altaConfianza: number; confirmados?: number }>;
+  conteo: Record<Sensor, { total: number; altaConfianza: number; confirmados?: number; incendio?: number }>;
   /** Hora (UTC, segundos) de la detección de NASA más nueva de los dos satélites VIIRS. */
   ultimaDeteccionUtc?: number;
   incendios?: Incendio[];
@@ -64,6 +64,18 @@ export const NIVEL_TEXTO: Record<1 | 2 | 3, string> = {
 
 export const USDC_DECIMALS = 6;
 export const fmtUsdc = (v: bigint) => (Number(v) / 10 ** USDC_DECIMALS).toLocaleString("es-AR", { maximumFractionDigits: 2 });
+/**
+ * Pasa lo que escribe una persona a un número con punto decimal. La página muestra los montos a la argentina
+ * ("1.000" es mil), así que se leen igual: con coma, los puntos separan miles y la coma es el decimal
+ * ("1.234,5"); sin coma, uno o más grupos de tres cifras después de un punto son miles ("1.000", "12.000.000")
+ * y cualquier otra cosa es un decimal ("12.5").
+ */
+export function normalizarMonto(texto: string): string {
+  const s = texto.trim().replace(/\s/g, "");
+  if (s.includes(",")) return s.replace(/\./g, "").replace(",", ".");
+  return /^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s;
+}
+
 /** Texto ("12.5") a unidades de USDC. Si no es un número con hasta 6 decimales, lanza un error. */
 export function parseUsdc(s: string): bigint {
   const m = /^(\d*)(?:\.(\d{0,6}))?$/.exec(s.trim());
@@ -112,10 +124,13 @@ export const hayCruce = (f: Focos) => f.conteo.noaa20.confirmados !== undefined 
  * Focos que usa la meta. Con el cruce: de cada satélite, los que el otro también vio a menos de 2 km; el contrato
  * toma el menor. Sin cruce (datos viejos): el menor de los dos conteos de alta confianza.
  */
-export const confirmados = (f: Focos) =>
-  hayCruce(f)
-    ? Math.min(f.conteo.noaa20.confirmados!, f.conteo.noaa21.confirmados!)
-    : Math.min(f.conteo.noaa20.altaConfianza, f.conteo.noaa21.altaConfianza);
+export const confirmados = (f: Focos) => {
+  const { noaa20: a, noaa21: b } = f.conteo;
+  // Regla vigente: los focos de cada satélite en el incendio más grande que ven los dos (lo que reporta el oráculo).
+  if (a.incendio !== undefined && b.incendio !== undefined) return Math.min(a.incendio, b.incendio);
+  // Archivos de focos anteriores a esa regla.
+  return hayCruce(f) ? Math.min(a.confirmados!, b.confirmados!) : Math.min(a.altaConfianza, b.altaConfianza);
+};
 
 /**
  * Nivel de incendio (regla simple, sobre focos confirmados por dos sensores):

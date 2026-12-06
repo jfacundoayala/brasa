@@ -12,7 +12,9 @@ node src/index.mjs verificar-hash --tx <hash> --publico        # con los datos p
 node src/index.mjs verificar-hash --archivo <tx.json>          # con una copia guardada de la transacción
 ```
 
-Dice **COINCIDE** o **NO COINCIDE** por satélite: huella, cantidad de focos, hora del dato y polígono. Muestra qué cuenta de oráculo autorizó cada reporte. Si algo no coincide, sale con código 1.
+Dice **COINCIDE** o **NO COINCIDE** por satélite: huella, cantidad de focos, hora del dato y polígono. Muestra qué cuenta de oráculo autorizó cada reporte. Si algo no coincide, sale con código 1. También sale con código 1 si la transacción falló en la cadena o es de otro contrato: ahí los datos pueden coincidir, pero no es un pago del fondo.
+
+La **hora del dato** es la de la detección más nueva de ese satélite dentro del incendio elegido. Hasta diciembre de 2026 era la más nueva de toda la provincia; se cambió porque una detección suelta en otro lado alcanzaba para volver a cobrar el mismo incendio.
 
 `--tx` lee la transacción de Horizon, el servidor público de la red. `--archivo` usa una copia con el mismo formato. Sirve cuando la red de prueba se reinició y la transacción ya no está: la del pago del 19/11 quedó guardada en [`docs/img/evidencia/tx.json`](../img/evidencia/README.md).
 

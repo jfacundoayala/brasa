@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUTORES, comentarioDeFirma, firmaMasNueva, motivoParaEsperar } from "./buzon-lib.mjs";
+import { despliegue, leerFirma } from "./stellar.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const relayer = resolve(aqui, "..");
@@ -30,6 +31,10 @@ const n = Number(valor("--oraculo"));
 const issue = valor("--issue");
 const enviar = args.includes("--enviar");
 const cadaMin = Number(valor("--cada", "20"));
+if (!(cadaMin >= 1)) {
+  console.error("--cada va en minutos y como mínimo es 1.");
+  process.exit(2);
+}
 const hasta = valor("--hasta", "19:30");
 const repo = valor("--repo", "jfacundoayala/brasa");
 const autores = valor("--autores", AUTORES.join(",")).split(",").map((a) => a.trim()).filter(Boolean);
@@ -45,9 +50,20 @@ if (existsSync(envLocal)) process.loadEnvFile(envLocal);
 // Contrato: el de web/public/deployment.stellar.json (se puede cambiar con STELLAR_DEPLOYMENT_FILE).
 const origenDatos = process.env.MAP_KEY ? "--live" : "--publico";
 
-const corre = (cmd, argv, opts = {}) => spawnSync(cmd, argv, { cwd: relayer, encoding: "utf8", env: process.env, ...opts });
+// Cada paso tiene un tiempo límite: si la red se cuelga, el buzón sigue con el próximo ciclo en vez de quedarse esperando.
+const corre = (cmd, argv, opts = {}) => spawnSync(cmd, argv, { cwd: relayer, encoding: "utf8", env: process.env, timeout: 5 * 60 * 1000, ...opts });
 const nodo = (argv) => corre(process.execPath, argv);
-const gh = (argv) => corre("gh", argv);
+// A `gh` no le hacen falta las claves: se le pasa el entorno sin ellas.
+const sinClaves = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/SECRET|MAP_KEY/.test(k)));
+const gh = (argv) => corre("gh", argv, { env: sinClaves, timeout: 60 * 1000 });
+
+/** El contrato al que se le habla, igual que lo elige `index.mjs` (para comprobar las firmas del buzón). */
+function leerDespliegue() {
+  const local = resolve(raiz, "stellar", "deployment.json");
+  const archivo = process.env.STELLAR_DEPLOYMENT_FILE || (existsSync(local) ? local : resolve(raiz, "web", "public", "deployment.stellar.json"));
+  return despliegue(JSON.parse(readFileSync(archivo, "utf8")));
+}
+const dep = leerDespliegue();
 const hora = () => new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 const log = (m) => console.log(`[${hora()}] ${m}`);
 
@@ -87,7 +103,8 @@ function publicar(f) {
 /** La firma más nueva del otro oráculo que dejó el buzón (solo de las cuentas del equipo). */
 function firmaDelOtro() {
   const r = gh(["api", `repos/${repo}/issues/${issue}/comments`, "--paginate"]);
-  return r.status === 0 ? firmaMasNueva(r.stdout, 1 - n, { autores }) : null;
+  // Solo cuentan las firmas que de verdad cubren el reporte que muestran, para este contrato y esta red.
+  return r.status === 0 ? firmaMasNueva(r.stdout, 1 - n, { autores, valida: (f) => !!leerFirma(dep, f) }) : null;
 }
 
 function intentarEnvio(mia, otra) {

@@ -10,7 +10,8 @@
 //   4. data_hash = SHA-256 de ese texto en UTF-8 (32 bytes; acá se muestra en hexadecimal con "0x" adelante).
 // Focos del reporte: los de ese satélite que quedan en el incendio más grande después de las capas de detección
 //   (src/capas.mjs).
-// data_time: la hora (acq_date + acq_time, UTC) más nueva de las filas de alta confianza.
+// data_time: la hora (acq_date + acq_time, UTC) de la detección más nueva de ese satélite dentro del incendio
+//   elegido. (Hasta diciembre de 2026 era la más nueva de todas las filas de alta confianza de la provincia.)
 // polygon_hash: keccak256 del GeoJSON del polígono con saltos de línea LF.
 import { Address, TransactionBuilder, inspectAuthEntry } from "@stellar/stellar-sdk";
 import { SENSORES, huellaPoligono } from "./firms.mjs";
@@ -66,7 +67,8 @@ export function verificarReportes(reportes, datos, { poligono = huellaPoligono()
     if (r.incendio === undefined) return { sensor: s.id, nombre: s.nombre, error: "Faltan los datos del otro satélite para contar el incendio" };
     const huellaOk = igual(r.dataHash, reporte.dataHash);
     const focosOk = r.incendio === reporte.hotspots;
-    const horaOk = r.ultimaDeteccionUtc === reporte.dataTime;
+    const hora = r.horaIncendio ?? r.ultimaDeteccionUtc;
+    const horaOk = hora === reporte.dataTime;
     const poligonoOk = igual(poligono, reporte.polygonHash);
     return {
       sensor: s.id,
@@ -79,7 +81,7 @@ export function verificarReportes(reportes, datos, { poligono = huellaPoligono()
       focosAltaConfianza: r.altaConfianza,
       focosOk,
       horaCadena: reporte.dataTime,
-      horaRecalculada: r.ultimaDeteccionUtc,
+      horaRecalculada: hora,
       horaOk,
       poligonoCadena: reporte.polygonHash,
       poligonoLocal: poligono,

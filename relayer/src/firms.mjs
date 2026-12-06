@@ -38,8 +38,8 @@ export function enPoligono(lon, lat, geom = POLIGONO_SALTA) {
   return polis.some((p) => enAnillo(lon, lat, p[0]) && !p.slice(1).some((h) => enAnillo(lon, lat, h)));
 }
 
-// Zona del MVP: provincia de Salta (caja aproximada: oeste, sur, este, norte).
-export const BBOX = [-68.6, -26.4, -62.3, -22.0];
+// Zona del MVP: provincia de Salta (caja que contiene todo el polígono: oeste, sur, este, norte).
+export const BBOX = [-68.6, -26.4, -62.2, -21.9];
 
 // Sensores del MVP. El contrato exige DOS firmas de DOS sensores distintos.
 // Aclaración honesta: los dos son VIIRS procesados por NASA FIRMS; son independientes por satélite, no por operador.

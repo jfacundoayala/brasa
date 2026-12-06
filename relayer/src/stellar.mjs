@@ -140,6 +140,16 @@ export function invocacionDeReporte(dep, reporte) {
   });
 }
 
+/** ¿El reporte del archivo está escrito tal como lo escribe `firmar`? Así lo que se muestra es lo que se firmó. */
+export function reporteCanonico(r) {
+  const entero = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+  const huella = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
+  return (
+    !!r && entero(r.sensor, 1) && entero(r.hotspots, MAX_FOCOS) && entero(r.observedAt, Number.MAX_SAFE_INTEGER) &&
+    entero(r.dataTime, Number.MAX_SAFE_INTEGER) && huella(r.zoneId) && huella(r.polygonHash) && huella(r.dataHash)
+  );
+}
+
 function chequearReporte(r) {
   if (!Number.isInteger(r.hotspots) || r.hotspots < 0 || r.hotspots > MAX_FOCOS) {
     throw new Error(`Cantidad de focos fuera de rango (${r.hotspots}): el reporte admite de 0 a ${MAX_FOCOS}. No firmo.`);
@@ -180,6 +190,7 @@ export async function autorizarReporte(dep, reporte, secreto, hasta) {
 export function leerFirma(dep, f) {
   if (f?.formato !== FORMATO_FIRMA) throw new Error("Una de las firmas es de un formato viejo. Hay que volver a firmar con el oráculo actual.");
   if (f.red !== dep.red || f.contrato !== dep.contrato) throw new Error("Una de las firmas es de otro contrato o de otra red.");
+  if (!reporteCanonico(f.reporte)) throw new Error("Una de las firmas trae un reporte mal escrito (números como texto o huellas que no son 64 caracteres hexadecimales).");
   let entrada;
   let info;
   try {
@@ -219,12 +230,33 @@ export async function enviarAutorizados(dep, reportes, autorizaciones, remitente
 
   const envio = await server.sendTransaction(final);
   if (envio.status === "ERROR") throw new Error(`La red rechazó la transacción: ${JSON.stringify(envio.errorResult)}`);
-  let r;
-  do {
-    await new Promise((ok) => setTimeout(ok, 1500));
-    r = await server.getTransaction(envio.hash);
-  } while (r.status === "NOT_FOUND");
+  if (envio.status === "TRY_AGAIN_LATER") throw new Error("La red está ocupada y no tomó la transacción. No se envió nada: probá de nuevo en un rato.");
+  const r = await esperarTransaccion((h) => server.getTransaction(h), envio.hash);
   return { hash: envio.hash, estado: r.status, evento: r.status === "SUCCESS" ? scValToNative(r.returnValue) : null };
+}
+
+/** Tiempo máximo de espera de una transacción: algo más que su vigencia (120 s). Pasado eso, ya no puede entrar. */
+export const ESPERA_MAXIMA_MS = 150_000;
+
+/**
+ * Consulta una transacción hasta que la red diga si entró o no. No espera para siempre: si pasa `maximoMs`
+ * sin respuesta, avisa con el hash para que se pueda mirar a mano. Una consulta que falla se reintenta.
+ */
+export async function esperarTransaccion(consultar, hashTx, { maximoMs = ESPERA_MAXIMA_MS, cadaMs = 1500 } = {}) {
+  const fin = Date.now() + maximoMs;
+  for (;;) {
+    await new Promise((ok) => setTimeout(ok, cadaMs));
+    let r = null;
+    try {
+      r = await consultar(hashTx);
+    } catch {
+      // la red no contestó esta vez: se vuelve a preguntar
+    }
+    if (r && r.status !== "NOT_FOUND") return r;
+    if (Date.now() >= fin) {
+      throw new Error(`La red no confirmó la transacción ${hashTx} a tiempo. Puede haber entrado igual: mirala en el explorador antes de reenviar.`);
+    }
+  }
 }
 
 /** Ledger en que vence una autorización firmada ahora. */

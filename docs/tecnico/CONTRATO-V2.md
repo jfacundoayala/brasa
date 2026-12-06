@@ -13,7 +13,7 @@
 ## Cambios
 ### Contrato (`BrasaFund.sol`)
 1. **Polígono firmado:** el reporte lleva `polygonHash` y el contrato exige que sea el de la zona (`WrongPolygon`). La huella es `keccak256` del GeoJSON de Salta con saltos de línea LF.
-2. **Hora real del dato:** el reporte lleva `dataTime`, la detección más nueva de NASA que se usó. El contrato rechaza un dato posterior al reporte y **un dato de más de 24 h** (`MAX_DATA_AGE`). `FireEvent` publica la hora de cada sensor.
+2. **Hora real del dato:** el reporte lleva `dataTime`, la detección más nueva de ese satélite dentro del incendio que se reporta. El contrato rechaza un dato posterior al reporte y **un dato de más de 24 h** (`MAX_DATA_AGE`). `FireEvent` publica la hora de cada sensor.
 3. **Totales en la cadena:** `zoneTotals(zona)` devuelve todo lo donado y todo lo pagado. Lo que falla al pagar no cuenta como pagado.
 4. **Altas a la vista:** `RecipientAdded` publica `activeFrom` (desde cuándo cobra) y `RecipientRevoked` dice la zona.
 5. **Dominio EIP-712 versión "2":** una firma hecha para el v1 no sirve en el v2.
