@@ -88,6 +88,15 @@ export function cargarCsvLocal(ruta) {
   return parseCsv(readFileSync(ruta, "utf8"));
 }
 
+/** `fetch` con tiempo límite y un error que dice a quién no se pudo llegar (el de Node es solo "fetch failed"). */
+async function traer(url, ms, nombre) {
+  try {
+    return await fetch(url, { signal: AbortSignal.timeout(ms) });
+  } catch (e) {
+    throw new Error(`${nombre}: no pude bajar los datos de la NASA (${e.cause?.code ?? e.name}). Probá de nuevo en un rato.`);
+  }
+}
+
 /** Baja el CSV de la API de FIRMS (necesita MAP_KEY propia, gratis en firms.modaps.eosdis.nasa.gov/api/map_key). */
 export async function bajarFirms(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
   return parseCsv(await bajarFirmsTexto(fuenteApi, mapKey, dias, bbox));
@@ -98,7 +107,7 @@ export async function bajarFirms(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
 /** Igual que bajarFirms, pero devuelve el CSV tal cual llegó (para guardarlo y que la huella se pueda rehacer). */
 export async function bajarFirmsTexto(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
   const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${mapKey}/${fuenteApi}/${bbox.join(",")}/${dias}`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  const r = await traer(url, 30_000, `FIRMS ${fuenteApi}`);
   if (!r.ok) throw new Error(`FIRMS ${fuenteApi}: HTTP ${r.status}`);
   const t = await r.text();
   if (!t.startsWith("latitude")) throw new Error(`FIRMS ${fuenteApi}: respuesta inesperada`);
@@ -110,7 +119,7 @@ export async function bajarFirmsTexto(fuenteApi, mapKey, dias = 2, bbox = BBOX) 
  * Devuelve el CSV recortado (encabezado y filas tal cual las publica la NASA), para guardarlo y rehacer la huella.
  */
 export async function bajarFirmsPublicoTexto(ruta, bbox = BBOX) {
-  const r = await fetch(`https://firms.modaps.eosdis.nasa.gov/data/active_fire/${ruta}`, { signal: AbortSignal.timeout(120_000) });
+  const r = await traer(`https://firms.modaps.eosdis.nasa.gov/data/active_fire/${ruta}`, 120_000, `FIRMS ${ruta}`);
   if (!r.ok) throw new Error(`FIRMS ${ruta}: HTTP ${r.status}`);
   const lineas = (await r.text()).trim().split(/\r?\n/);
   if (!lineas[0]?.startsWith("latitude")) throw new Error(`FIRMS ${ruta}: respuesta inesperada`);
