@@ -1,9 +1,6 @@
 // Lista cerrada de a dónde puede conectarse la página: si se suma un servicio externo, hay que agregarlo acá.
 const DATOS = [
-  "https://api.avax-test.network", // lectura del contrato en Fuji
-  "https://api.routescan.io", // historial de donaciones y envíos
   "https://dolarapi.com", // dólar oficial, de referencia
-  "https://api.coingecko.com", // precio de AVAX, de referencia
   "https://raw.githubusercontent.com", // focos de la NASA, de la rama "datos" del repo
   "https://dataserver-coids.inpe.br", // aviso rápido (GOES-19)
   "https://celestrak.org", // órbitas de NOAA-20 y NOAA-21

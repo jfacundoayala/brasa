@@ -1,4 +1,4 @@
-// La misma capa de cadena que chain.ts, para el contrato del fondo en Stellar.
+// Lectura del contrato del fondo en Stellar y donación desde la billetera.
 //
 // El USDC de Stellar tiene 7 decimales y la web trabaja con 6: los montos se convierten acá, al
 // leer y al enviar, y el resto de la web no cambia.
@@ -191,7 +191,7 @@ export async function donarStellar(
   d: Deployment,
   amount: bigint,
   coverFee: boolean,
-  onStep: (s: { paso: "approve" | "donar"; hash: string }) => void,
+  onHash: (hash: string) => void,
 ): Promise<string> {
   const S = await sdk();
   const K = await kit(d);
@@ -216,7 +216,7 @@ export async function donarStellar(
   const { signedTxXdr } = await K.signTransaction(lista.toXDR(), { networkPassphrase: red(d), address });
   const envio = await server.sendTransaction(S.TransactionBuilder.fromXDR(signedTxXdr, red(d)));
   if (envio.status === "ERROR") throw new Error("La red rechazó la transacción.");
-  onStep({ paso: "donar", hash: envio.hash });
+  onHash(envio.hash);
   for (let i = 0; i < 40; i++) {
     await new Promise((ok) => setTimeout(ok, 1500));
     const r = await server.getTransaction(envio.hash);

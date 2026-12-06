@@ -1,6 +1,5 @@
 {
   "network": "stellar-testnet",
-  "chainId": -1,
   "passphrase": "Test SDF Network ; September 2015",
   "rpc": "https://soroban-testnet.stellar.org",
   "explorer": "https://stellar.expert/explorer/testnet",
