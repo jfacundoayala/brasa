@@ -33,12 +33,16 @@ import { decodificarReportFire, verificarReportes } from "./verificar.mjs";
 const aqui = dirname(fileURLToPath(import.meta.url));
 const raiz = resolve(aqui, "..", "..");
 
+const MAX_DATA_AGE = 24 * 3600; // igual que en el contrato
+const MAX_REPORT_SPREAD = 3 * 3600;
+
 const args = process.argv.slice(2);
 const orden = args[0];
 // Una opción mal escrita no se ignora: `reportar --simluar` enviaría una transacción de verdad.
+// Vale también para un guion solo (`-simular`) y para la raya que ponen algunos editores al pegar (`—simular`).
 const OPCIONES = { "--live": 0, "--publico": 0, "--simular": 0, "--datos": 1, "--oraculo": 1, "--tx": 1, "--archivo": 1 };
 for (let i = 1; i < args.length; i++) {
-  if (!args[i].startsWith("--")) continue;
+  if (!/^[-–—]/.test(args[i])) continue;
   if (!(args[i] in OPCIONES)) {
     console.error(`No conozco la opción ${args[i]}. Las que hay: ${Object.keys(OPCIONES).join(", ")}. No hice nada.`);
     process.exit(2);
@@ -64,7 +68,11 @@ let capas;
 // CSV tal cual llegó de FIRMS en esta corrida (solo con --live), para guardarlo junto al reporte.
 const crudos = {};
 
-async function leerDatos() {
+/**
+ * `referencia`: la hora del reporte (segundos UTC). Con ella, el incendio elegido tiene que haberse visto en las
+ * 24 h anteriores. Sin ella (datos guardados, que son viejos) no se pide frescura.
+ */
+async function leerDatos(referencia) {
   const out = {};
   for (const s of [...SENSORES, SENSOR_EXTRA]) {
     let filas;
@@ -83,7 +91,7 @@ async function leerDatos() {
   }
   cruzarSensores(out); // regla anterior: focos que el otro satélite también vio a menos de 2 km (`confirmados`)
   // Regla vigente: el incendio más grande que ven los dos satélites, sin fuentes fijas ni cultivos (`incendio`).
-  capas = contarPorCapas(out, SENSORES.map((s) => s.clave), mapas);
+  capas = contarPorCapas(out, SENSORES.map((s) => s.clave), { ...mapas, frescoDesde: referencia ? referencia - MAX_DATA_AGE : 0 });
   return out;
 }
 
@@ -106,7 +114,7 @@ function guardarCopia(datos) {
 }
 
 async function preparar() {
-  const datos = await leerDatos();
+  const datos = await leerDatos(vivo ? horaActual() : undefined);
   const focos = [];
   for (const [sensor, r] of Object.entries(datos)) {
     for (const f of r.focos) {
@@ -141,8 +149,6 @@ async function preparar() {
   console.log(`focos.json: ${focos.length} focos (${vivo ? "en vivo" : "datos guardados"})`, salida.conteo);
 }
 
-const MAX_DATA_AGE = 24 * 3600; // igual que en el contrato
-const MAX_REPORT_SPREAD = 3 * 3600;
 
 /** El contrato y la zona a los que se reporta. */
 function leerDespliegue() {
@@ -186,10 +192,10 @@ function mostrarResultado(dep, r) {
 async function reportar() {
   const dep = leerDespliegue();
   if (!vivo) throw new Error("A la cadena se reporta solo con datos en vivo (--live o --publico).");
-  const datos = await leerDatos();
+  const ahora = horaActual();
+  const datos = await leerDatos(ahora);
   guardarCopia(datos);
   const { zona, polygonHash } = await zonaConPoligono(dep);
-  const ahora = horaActual();
   const reportes = SENSORES.map((s) => {
     console.log(textoCapas(s, capas.porSensor[s.clave]));
     return armarReporte(dep, s, datos[s.clave], polygonHash, ahora);
@@ -221,10 +227,10 @@ async function firmar() {
   if (!vivo) throw new Error("Se firma solo con datos en vivo (--live o --publico).");
   const dep = leerDespliegue();
   const s = SENSORES[n];
-  const datos = await leerDatos();
+  const ahora = horaActual();
+  const datos = await leerDatos(ahora);
   guardarCopia(datos);
   const { zona, polygonHash } = await zonaConPoligono(dep);
-  const ahora = horaActual();
   const reporte = armarReporte(dep, s, datos[s.clave], polygonHash, ahora);
   for (const l of textoIncendio()) console.log(l);
   if (reporte.hotspots < zona.min_hotspots) {
@@ -275,10 +281,18 @@ async function traerTransaccion(dep) {
 }
 
 async function verificarHash() {
-  const datos = await leerDatos();
+  const conTx = opcion("--tx") || opcion("--archivo");
+  // Con una transacción, el conteo se rehace con la hora de ESE reporte, que es la que usó el oráculo.
+  let dep, tx, decodificada;
+  if (conTx) {
+    dep = leerDespliegue();
+    tx = await traerTransaccion(dep);
+    decodificada = decodificarReportFire(tx.envelope_xdr, fraseDeRed(dep));
+  }
+  const datos = await leerDatos(conTx ? Math.min(...decodificada.reportes.map((r) => r.reporte.observedAt)) : vivo ? horaActual() : undefined);
   const origen = vivo ? "datos de FIRMS en vivo" : `datos guardados en ${muestras}`;
 
-  if (!opcion("--tx") && !opcion("--archivo")) {
+  if (!conTx) {
     console.log(`Huellas (data_hash) recalculadas con ${origen}:`);
     for (const s of SENSORES) {
       const r = datos[s.clave];
@@ -294,9 +308,7 @@ async function verificarHash() {
     return;
   }
 
-  const dep = leerDespliegue();
-  const tx = await traerTransaccion(dep);
-  const { contrato, reportes } = decodificarReportFire(tx.envelope_xdr, fraseDeRed(dep));
+  const { contrato, reportes } = decodificada;
   // Una transacción que falló, o de otro contrato, no es un pago del fondo aunque sus datos coincidan.
   const fallo = tx.successful === false;
   const ajeno = contrato !== dep.contrato;
@@ -315,7 +327,7 @@ async function verificarHash() {
     console.log(`    huella en la cadena:  ${r.dataHashCadena}`);
     console.log(`    huella recalculada:   ${r.dataHashRecalculado.replace(/^0x/, "")}${r.huellaOk ? "" : "  <- distinta"}`);
     console.log(`    focos en la cadena: ${r.focosCadena}; recalculados: ${r.focosRecalculados} (de ${r.focosAltaConfianza} de alta confianza)${r.focosOk ? "" : "  <- distintos"}`);
-    console.log(`    hora del dato en la cadena: ${iso(r.horaCadena)}; recalculada: ${iso(r.horaRecalculada)}${r.horaOk ? "" : "  <- distinta"}`);
+    console.log(`    hora del dato en la cadena: ${iso(r.horaCadena)}; recalculada: ${iso(r.horaRecalculada)}${r.horaOk ? "" : "  <- distinta"}${r.reglaHora === "anterior" ? "  (regla anterior: la detección más nueva de la provincia)" : ""}`);
     console.log(`    polígono: ${r.poligonoOk ? "el mismo" : `distinto (cadena ${r.poligonoCadena}, local ${r.poligonoLocal})`}`);
     if (r.firmante) console.log(`    autorizado por: ${r.firmante}`);
   }

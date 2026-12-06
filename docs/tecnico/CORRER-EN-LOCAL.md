@@ -105,7 +105,7 @@ El contrato vigente y sus cuentas están en [`DIRECCIONES.md`](DIRECCIONES.md). 
    ```bash
    stellar contract invoke --id <contrato> --source-account federacion --network testnet -- \
      create_zone --zone_id <32 bytes en hexadecimal> --polygon_hash <32 bytes en hexadecimal> \
-     --min_hotspots 3 --cooldown 3600 --max_per_event 5000000000 \
+     --min_hotspots 3 --cooldown 172800 --max_per_event 5000000000 \
      --cost_combat_per_ha 20000000 --cost_logistics_per_ha 10000000 --cost_assist_per_ha 10000000
    ```
 

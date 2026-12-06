@@ -75,7 +75,7 @@ Oráculo y web, con Node 22, sin claves ni `.env`:
 
 ```bash
 npm run instalar          # dependencias
-npm run test:relayer      # 65 tests del oráculo
+npm run test:relayer      # tests del oráculo
 ```
 
 Ver qué contaría hoy el oráculo con los datos públicos de la NASA, sin enviar nada:

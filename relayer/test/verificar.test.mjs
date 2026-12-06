@@ -117,3 +117,15 @@ test("verificar-hash: lee el pago real del 19/11 de la copia guardada", () => {
   const res = verificarReportes(reportes, datos);
   assert.ok(res.every((r) => r.poligonoOk && !r.huellaOk && !r.ok));
 });
+
+test("verificar-hash: acepta la hora del dato con la regla vigente y con la anterior, y dice cuál", async () => {
+  // Reporte viejo: lleva la detección más nueva de la provincia. Datos con el conteo nuevo (otra hora de incendio).
+  const { xdr } = await sobre();
+  const conRegla = { noaa20: { ...datos.noaa20, horaIncendio: datos.noaa20.ultimaDeteccionUtc - 7200 }, noaa21: { ...datos.noaa21, horaIncendio: datos.noaa21.ultimaDeteccionUtc } };
+  const res = verificarReportes(leer(xdr), conRegla);
+  assert.ok(res.every((r) => r.ok));
+  assert.deepEqual(res.map((r) => r.reglaHora), ["anterior", "vigente"]);
+  // Una hora que no es ninguna de las dos no coincide.
+  const { xdr: otra } = await sobre({ hora0: datos.noaa20.ultimaDeteccionUtc - 5 });
+  assert.equal(verificarReportes(leer(otra), conRegla)[0].horaOk, false);
+});

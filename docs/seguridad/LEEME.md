@@ -57,9 +57,10 @@ Cada fila es un hallazgo de la revisión, su arreglo y la prueba que lo comprueb
 | Con más de 31 destinatarios el pago entero fallaba | Hasta 15 cuarteles asignados y 10 entidades de asistencia | `un_pago_con_todos_los_destinatarios_que_admite_la_zona_entra` |
 | Una zona podía crearse sin espera entre pagos o con un mínimo de focos imposible | Espera de 2 días como piso; mínimo de focos acotado | `crea_zona_una_sola_vez_y_valida` |
 | Una billetera podía tener varias credenciales y cobrar varias veces | Una billetera, una credencial por zona | `credenciales_alta_tope_y_baja` |
-| Si la tesorería no podía recibir, ninguna donación entraba | La donación entra sin comisión | `si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision` |
+| Si la tesorería no podía recibir, ninguna donación entraba | El donante paga el total y la comisión que no puede salir se queda en la zona | `si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision`, `un_donante_sin_saldo_para_la_comision_no_dona` |
+| Un incendio grande ya apagado tapaba a uno activo y frenaba su pago | Solo cuenta un incendio que los dos satélites vieron en las últimas 24 horas | "un incendio grande ya apagado no tapa a uno activo más chico" |
 
-Los cuatro arreglos del contrato valen para el próximo despliegue. El contrato que hoy está en la red de prueba no se puede cambiar.
+Los arreglos del contrato valen para el próximo despliegue. El contrato que hoy está en la red de prueba no se puede cambiar.
 
 Quedan abiertos y dependen de decisiones del equipo: quién tiene la clave de la federación y con cuántas firmas, qué hacer cuando la zona tiene poco saldo en el momento del pago, cómo reintentar la parte de un cuartel que no pudo recibir, y un identificador de incendio dentro del reporte.
 

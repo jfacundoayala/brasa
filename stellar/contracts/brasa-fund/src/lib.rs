@@ -485,14 +485,25 @@ fn active_of(env: &Env, list: &Vec<BytesN<32>>) -> Vec<(BytesN<32>, Address)> {
     out
 }
 
-/// Cobra la comisión y devuelve lo que de verdad se cobró. La tesorería no se puede cambiar: si
-/// no puede recibir (por ejemplo, perdió la línea de confianza de USDC), la donación sigue sin
-/// comisión en vez de fallar para siempre.
-fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, fee: i128) -> i128 {
+/// Cobra la comisión de una donación directa. El donante la paga sí o sí: si no le alcanza, la
+/// donación entera falla.
+fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, fee: i128) {
+    if fee == 0 {
+        return;
+    }
+    token.transfer(donor, &cfg.treasury, &fee);
+    FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
+}
+
+/// Pasa a la tesorería la comisión que el donante ya dejó en el contrato y devuelve lo que salió.
+/// La tesorería no se puede cambiar: si no puede recibir (por ejemplo, perdió la línea de
+/// confianza de USDC), la comisión se queda en la zona en vez de trabar todas las donaciones.
+fn forward_fee(env: &Env, cfg: &Config, token: &TokenClient, fee: i128) -> i128 {
     if fee == 0 {
         return 0;
     }
-    if !matches!(token.try_transfer(donor, &cfg.treasury, &fee), Ok(Ok(()))) {
+    let me = env.current_contract_address();
+    if !matches!(token.try_transfer(&me, &cfg.treasury, &fee), Ok(Ok(()))) {
         return 0;
     }
     FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
@@ -890,14 +901,16 @@ impl BrasaFund {
         }
         let token = TokenClient::new(&env, &cfg.usdc);
         let me = env.current_contract_address();
-        // Se acredita lo que de verdad llegó, no lo pedido.
+        // El donante paga el total (aporte y comisión) en una sola transferencia obligatoria: no
+        // puede quedarse sin pagar la comisión. Se acredita lo que de verdad llegó, no lo pedido.
         let before = token.balance(&me);
-        token.transfer(&donor, &me, &split.net);
-        let received = token.balance(&me) - before;
+        token.transfer(&donor, &me, &split.total);
+        let arrived = token.balance(&me) - before;
+        let fee = forward_fee(&env, &cfg, &token, split.fee.min(arrived));
+        let received = arrived - fee;
         zone.balance += received;
         zone.total_donated += received;
         save_zone(&env, &zone_id, &zone);
-        let fee = take_fee(&env, &cfg, &token, &donor, split.fee);
         Donated { target_id: zone_id, donor, net: received, fee, direct: false }.publish(&env);
         Ok(())
     }
@@ -926,8 +939,8 @@ impl BrasaFund {
         }
         let token = TokenClient::new(&env, &cfg.usdc);
         token.transfer(&donor, &r.wallet, &split.net);
-        let fee = take_fee(&env, &cfg, &token, &donor, split.fee);
-        Donated { target_id: recipient_id, donor, net: split.net, fee, direct: true }.publish(&env);
+        take_fee(&env, &cfg, &token, &donor, split.fee);
+        Donated { target_id: recipient_id, donor, net: split.net, fee: split.fee, direct: true }.publish(&env);
         Ok(())
     }
 

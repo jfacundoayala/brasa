@@ -134,7 +134,10 @@ while (Date.now() < limite()) {
   // Firmo de nuevo si no tengo firma o si la mía tiene más de 2 h (para quedar cerca del otro oráculo).
   if (!mia || Date.now() / 1000 - Number(mia.reporte.observedAt) > 2 * 3600) {
     const f = firmar();
-    if (f) { mia = f; publicar(f); }
+    if (f) {
+      // Si GitHub no responde, la firma queda para el próximo ciclo: el buzón no se cae.
+      try { publicar(f); mia = f; } catch (e) { log(String(e.message ?? e).slice(0, 200)); }
+    }
   }
   if (enviar && mia) {
     const otra = firmaDelOtro();

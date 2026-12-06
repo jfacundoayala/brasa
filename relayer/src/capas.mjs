@@ -216,8 +216,10 @@ export const DIAS_MINIMOS = 2;
  * Agrega a cada resumen `incendio` (los focos de ese sensor en el incendio elegido: es lo que se
  * reporta) y `horaIncendio` (la detección más nueva de ese sensor en ese incendio: es el `data_time`) y devuelve el detalle para mostrar y publicar. `enEspera` es el incendio más grande que
  * ven los dos satélites pero todavía no cumple los días: no se paga hasta que persista.
+ * `frescoDesde`: hora (segundos UTC) desde la que los dos satélites tienen que haber visto el incendio.
+ * Al reportar es la hora del reporte menos 24 h; al verificar una transacción, lo mismo con su `observed_at`.
  */
-export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS_MINIMOS } = {}) {
+export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS_MINIMOS, frescoDesde = 0 } = {}) {
   const porSensor = {};
   const todos = [];
   const vistas = new Map(); // píxel de un satélite -> en qué días y pasadas lo vio
@@ -261,8 +263,12 @@ export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS
       pasadas: pasadas.size,
     };
   }).filter((c) => c.focos > 0).sort((x, y) => y.focos - x.focos || y.tamanio - x.tamanio);
-  const mayor = candidatos.find((c) => c.dias >= diasMin) ?? null;
-  const enEspera = candidatos.find((c) => c.dias < diasMin) ?? null;
+  // Con `frescoDesde` (segundos UTC), solo cuenta un incendio que los dos satélites vieron desde esa hora.
+  // Sin eso, un incendio grande ya apagado seguiría siendo "el más grande" durante dos días y taparía a uno
+  // activo: el oráculo se negaría a firmar por dato viejo y el activo no cobraría.
+  const fresco = (c) => Math.min(...Object.values(c.ultima)) >= frescoDesde;
+  const mayor = candidatos.find((c) => c.dias >= diasMin && fresco(c)) ?? null;
+  const enEspera = candidatos.find((c) => c.dias < diasMin && fresco(c)) ?? null;
   for (const clave of sensores) {
     porSensor[clave].enIncendio = mayor?.conteo[clave] ?? 0;
     datos[clave].incendio = porSensor[clave].enIncendio;

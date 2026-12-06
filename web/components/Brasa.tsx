@@ -16,6 +16,7 @@ import {
   loadZone,
   parseUsdc,
   normalizarMonto,
+  montoAmbiguo,
   quoteSplit,
   type Reparto,
   txUrl,
@@ -577,6 +578,11 @@ export default function Brasa() {
                 <p className="m-0 mt-2 text-sm text-tinta-2">
                   1 USDC = 1 dólar digital.{minDon !== null && <> Mínimo: {fmtUsdc(minDon)} USDC.</>}
                 </p>
+                {montoAmbiguo(amount) && (
+                  <p className="m-0 mt-2 rounded-xl bg-aviso/10 px-3 py-2 text-sm text-tinta" role="alert">
+                    No sé si eso es mil o uno. Escribí los miles sin punto (1000) y los decimales con coma (0,5).
+                  </p>
+                )}
                 {bajoMinDon && minDon !== null && (
                   <p className="m-0 mt-2 rounded-xl bg-aviso/10 px-3 py-2 text-sm text-tinta" role="alert">
                     Con este monto llegan menos de {fmtUsdc(minDon)} USDC al fondo. Subí un poco el monto.

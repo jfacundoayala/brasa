@@ -67,14 +67,19 @@ export const fmtUsdc = (v: bigint) => (Number(v) / 10 ** USDC_DECIMALS).toLocale
 /**
  * Pasa lo que escribe una persona a un número con punto decimal. La página muestra los montos a la argentina
  * ("1.000" es mil), así que se leen igual: con coma, los puntos separan miles y la coma es el decimal
- * ("1.234,5"); sin coma, uno o más grupos de tres cifras después de un punto son miles ("1.000", "12.000.000")
- * y cualquier otra cosa es un decimal ("12.5").
+ * ("1.234,5"); sin coma, dos o más grupos de tres cifras son miles ("12.000.000") y lo demás es un decimal
+ * ("12.5"). Un solo punto con tres cifras detrás ("1.000", "0.500") puede ser mil o uno: no se adivina, se
+ * devuelve un texto inválido para que la persona lo escriba sin punto ("1000") o con coma ("0,5").
  */
 export function normalizarMonto(texto: string): string {
   const s = texto.trim().replace(/\s/g, "");
   if (s.includes(",")) return s.replace(/\./g, "").replace(",", ".");
-  return /^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s;
+  if (/^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(s)) return s.replace(/\./g, "");
+  return /^\d+\.\d{3}$/.test(s) ? "ambiguo" : s;
 }
+
+/** true si el monto se puede leer de dos maneras (ver `normalizarMonto`). */
+export const montoAmbiguo = (texto: string) => normalizarMonto(texto) === "ambiguo";
 
 /** Texto ("12.5") a unidades de USDC. Si no es un número con hasta 6 decimales, lanza un error. */
 export function parseUsdc(s: string): bigint {

@@ -743,6 +743,21 @@ fn si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision() {
     let (c, mock, ..) = con_moneda_de_prueba();
     let antes = c.fund.zone_balance(&c.zone);
     mock.block(&c.treasury);
+    let saldo = c.token.balance(&c.donor);
     c.fund.donate_to_zone(&c.donor, &c.zone, &(100 * USDC), &true);
-    assert_eq!(c.fund.zone_balance(&c.zone), antes + 100 * USDC);
+    // El donante pagó el total igual; la comisión que no pudo salir se queda en la zona.
+    assert_eq!(c.token.balance(&c.donor), saldo - 105 * USDC);
+    assert_eq!(c.fund.zone_balance(&c.zone), antes + 105 * USDC);
+    assert_eq!(c.token.balance(&c.fund_id), c.fund.zone_balance(&c.zone));
+}
+
+#[test]
+fn un_donante_sin_saldo_para_la_comision_no_dona() {
+    let (c, mock, ..) = con_moneda_de_prueba();
+    let justo = Address::generate(&c.env);
+    mock.mint(&justo, &(100 * USDC));
+    // Tiene para el aporte y no para la comisión: la donación entera falla, no entra "gratis".
+    assert!(c.fund.try_donate_to_zone(&justo, &c.zone, &(100 * USDC), &true).is_err());
+    assert_eq!(c.token.balance(&justo), 100 * USDC);
+    assert_eq!(c.token.balance(&c.treasury), 50 * USDC);
 }

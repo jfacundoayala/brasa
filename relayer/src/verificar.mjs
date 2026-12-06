@@ -67,8 +67,12 @@ export function verificarReportes(reportes, datos, { poligono = huellaPoligono()
     if (r.incendio === undefined) return { sensor: s.id, nombre: s.nombre, error: "Faltan los datos del otro satélite para contar el incendio" };
     const huellaOk = igual(r.dataHash, reporte.dataHash);
     const focosOk = r.incendio === reporte.hotspots;
-    const hora = r.horaIncendio ?? r.ultimaDeteccionUtc;
-    const horaOk = hora === reporte.dataTime;
+    // Regla vigente: la última vez que el satélite vio el incendio. Los reportes anteriores a diciembre de 2026
+    // llevan la detección más nueva de toda la provincia: se aceptan también, y se dice con cuál regla coincidió.
+    const vigente = r.horaIncendio !== undefined && r.horaIncendio === reporte.dataTime;
+    const anterior = !vigente && r.ultimaDeteccionUtc === reporte.dataTime;
+    const hora = anterior || r.horaIncendio === undefined ? r.ultimaDeteccionUtc : r.horaIncendio;
+    const horaOk = vigente || anterior;
     const poligonoOk = igual(poligono, reporte.polygonHash);
     return {
       sensor: s.id,
@@ -82,6 +86,7 @@ export function verificarReportes(reportes, datos, { poligono = huellaPoligono()
       focosOk,
       horaCadena: reporte.dataTime,
       horaRecalculada: hora,
+      reglaHora: vigente ? "vigente" : anterior ? "anterior" : null,
       horaOk,
       poligonoCadena: reporte.polygonHash,
       poligonoLocal: poligono,
