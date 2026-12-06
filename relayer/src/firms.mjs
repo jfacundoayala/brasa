@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { keccak256, toUtf8Bytes } from "ethers";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { distanciaKm, RADIO_KM } from "./incendios.mjs";
 
 // Polígono de la provincia de Salta (geoBoundaries ARG ADM1, CC BY 2.5). Es de baja resolución (límites de 2006):
@@ -15,10 +15,11 @@ export const POLIGONO_SALTA = JSON.parse(readFileSync(ARCHIVO_POLIGONO, "utf8"))
 
 /**
  * Huella del polígono: keccak256 del GeoJSON con saltos de línea LF (da lo mismo en Windows y en Linux).
- * Es la que guarda la zona en el contrato (deploy.mjs hace la misma cuenta) y la que firma cada reporte.
+ * Es la que guarda la zona en el contrato (`polygon_hash`) y la que lleva cada reporte.
  */
 export function huellaPoligono(ruta = ARCHIVO_POLIGONO) {
-  return keccak256(toUtf8Bytes(readFileSync(ruta, "utf8").replace(/\r\n/g, "\n")));
+  const texto = readFileSync(ruta, "utf8").replace(/\r\n/g, "\n");
+  return "0x" + Buffer.from(keccak_256(new TextEncoder().encode(texto))).toString("hex");
 }
 
 function enAnillo(lon, lat, anillo) {
