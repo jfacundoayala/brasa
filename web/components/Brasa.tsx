@@ -441,7 +441,12 @@ export default function Brasa() {
                   </div>
                 ) : (
                   <div className={`${tarjeta} p-6`}>
-                    <p className="m-0 text-sm font-semibold text-tinta-2">El fondo de Salta</p>
+                    <p className="m-0 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-tinta-2">
+                      El fondo de Salta
+                      <span className="rounded-full bg-papel-2 px-2.5 py-0.5 text-xs font-medium text-tinta-2" title="El USDC de esta red es de prueba y no tiene valor">
+                        Red de prueba
+                      </span>
+                    </p>
                     {zoneErr && <p className="error">{zoneErr}</p>}
                     {!zone && !zoneErr && <p className="m-0 mt-2 text-tinta-2">Leyendo el fondo…</p>}
                     {zone && (
@@ -450,7 +455,11 @@ export default function Brasa() {
                           <Cuenta n={Number(zone.balance) / 1e6} /> <span className="text-2xl text-tinta-2">USDC</span>
                         </p>
                         <p className="m-0 mt-1 text-[15px] text-tinta-2">
-                          {zone.target > 0n ? `recaudados de una meta de ${fmtUsdc(zone.target)}` : "listos para el próximo incendio confirmado"}
+                          {zone.target === 0n
+                            ? "listos para el próximo incendio confirmado"
+                            : zone.balance >= zone.target
+                              ? `en el fondo: la meta de ${fmtUsdc(zone.target)} ya está cubierta`
+                              : `recaudados de una meta de ${fmtUsdc(zone.target)}`}
                         </p>
                         {zone.target > 0n && (
                           <div
@@ -467,11 +476,11 @@ export default function Brasa() {
                         <dl className="m-0 mt-6 grid grid-cols-2 gap-4">
                           <div>
                             <dd className="m-0 font-display text-2xl font-bold text-tinta"><Cuenta n={nConf} /></dd>
-                            <dt className="text-sm text-tinta-2">{nConf === 1 ? "incendio confirmado" : "incendios confirmados"}</dt>
+                            <dt className="text-sm text-tinta-2">{nConf === 1 ? "incendio confirmado" : "incendios confirmados"} por los dos satélites</dt>
                           </div>
                           <div>
                             <dd className="m-0 font-display text-2xl font-bold text-tinta"><Cuenta n={liberado} /></dd>
-                            <dt className="text-sm text-tinta-2">USDC ya enviados</dt>
+                            <dt className="text-sm text-tinta-2">USDC ya enviados a quienes lo combaten</dt>
                           </div>
                         </dl>
                       </>
