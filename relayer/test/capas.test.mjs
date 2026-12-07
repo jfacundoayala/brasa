@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
-import { armarMascara, motivoFija, sinFuentesFijas, unoPorPixel, agrupar, incendioMayor, claveCelda, leerUsoDelSuelo, cultivoEn, sinCultivos, contarPorCapas, cargarMapas } from "../src/capas.mjs";
+import { armarMascara, motivoFija, sinFuentesFijas, unoPorPixel, agrupar, incendioMayor, claveCelda, leerUsoDelSuelo, cultivoEn, sinCultivos, contarPorCapas, cargarMapas, mayorPasada } from "../src/capas.mjs";
 import { cargarCsvLocal, resumir, SENSORES } from "../src/firms.mjs";
 import { medirAnio, medirMascara } from "../src/retroprueba.mjs";
 
@@ -216,14 +216,36 @@ test("con los datos guardados de Salta el conteo por capas es menor que el cruce
   const mapas = cargarMapas(carpeta);
   const r = contarPorCapas(datos, SENSORES.map((x) => x.clave), { ...mapas, diasMin: 1 });
   assert.equal(datos.noaa20.incendio, 14);
-  assert.equal(datos.noaa21.incendio, 7);
+  // NOAA-21 vio ese incendio en dos pasadas: cuenta la que más vio (6 píxeles), no los 7 que suman las dos.
+  assert.equal(datos.noaa21.incendio, 6);
   assert.equal(r.porSensor.noaa21.fueraDeCultivo, 24);
   // Con la regla vigente (dos días) ese incendio queda en espera: los datos guardados lo ven un solo día.
   const conEspera = contarPorCapas(datos, SENSORES.map((x) => x.clave), mapas);
   assert.equal(conEspera.incendio, null);
-  assert.equal(conEspera.enEspera.focos, 7);
+  assert.equal(conEspera.enEspera.focos, 6);
   assert.equal(datos.noaa20.incendio, 0);
   assert.match(mapas.huellas.usoDelSuelo, /^0x[0-9a-f]{64}$/);
+});
+
+test("el mismo frente visto en varias pasadas no se suma: cuenta la pasada que más vio", () => {
+  // Pasada 1 (05:30): 3 píxeles. Pasada 2 (07:10, la órbita siguiente): el mismo frente, corrido medio píxel
+  // por el cambio de posición del satélite, 4 píxeles. Al día siguiente (05:20): 2 píxeles.
+  const frente = (n, corrimiento, hora, fecha) => Array.from({ length: n }, (_, i) => filaViva(-24.6 + corrimiento, -64.5 + i * 0.005 + corrimiento, hora, "high", fecha));
+  const pasadas = [...frente(3, 0, "0530", "2026-11-10"), ...frente(4, 0.002, "0710", "2026-11-10"), ...frente(2, 0.004, "0520", "2026-11-11")];
+  const datos = { noaa20: { focos: pasadas }, noaa21: { focos: pasadas.map((f) => ({ ...f })) } };
+  const r = contarPorCapas(datos, ["noaa20", "noaa21"], {});
+  assert.equal(r.incendio.dias, 2);
+  // Antes sumaba los píxeles distintos de las tres pasadas; ahora, los 4 de la mayor.
+  assert.equal(datos.noaa20.incendio, 4);
+  assert.equal(datos.noaa21.incendio, 4);
+});
+
+test("mayorPasada junta las detecciones de una misma pasada y separa las de órbitas distintas", () => {
+  const h = (hh, mm) => Date.UTC(2026, 10, 10, hh, mm) / 1000;
+  // 05:28 y 05:34 son la misma pasada (dos tramos del mismo barrido): 3 píxeles distintos. 07:10 es otra: 2.
+  const porHora = new Map([[h(5, 28), new Set(["a", "b"])], [h(5, 34), new Set(["b", "c"])], [h(7, 10), new Set(["a", "d"])]]);
+  assert.equal(mayorPasada(porHora), 3);
+  assert.equal(mayorPasada(new Map()), 0);
 });
 
 test("persistencia: un incendio visto un solo día queda en espera y uno más chico que persiste se reporta", () => {
