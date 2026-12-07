@@ -1,0 +1,51 @@
+# Mantiene al día el mapa de la web.
+#
+# Cada tres horas baja el archivo público de focos de NASA FIRMS (no necesita clave), arma focos.json con el
+# mismo código del oráculo y lo deja en la rama "datos". La web lee ese archivo, así un dato nuevo no obliga
+# a volver a publicarla. Este flujo no tiene claves de oráculo ni firma nada: solo actualiza lo que se ve.
+name: Datos del mapa
+
+on:
+  schedule:
+    - cron: "23 */3 * * *" # FIRMS demora unas 3 h en publicar cada pasada
+  workflow_dispatch:
+
+permissions:
+  contents: write # solo para escribir en la rama "datos"
+
+concurrency:
+  group: datos
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: relayer/package-lock.json
+      - run: npm ci
+        working-directory: relayer
+      - name: Bajar los focos y armar focos.json
+        run: node src/index.mjs preparar --publico
+        working-directory: relayer
+      - name: Dejarlo en la rama "datos"
+        run: |
+          cp web/public/focos.json "$RUNNER_TEMP/focos.json"
+          git fetch --depth 1 origin datos
+          git checkout --force -B datos FETCH_HEAD
+          cp "$RUNNER_TEMP/focos.json" focos.json
+          git add focos.json
+          if git diff --cached --quiet; then
+            echo "Sin cambios."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Datos: focos de NASA FIRMS"
+          git push origin datos
