@@ -3,7 +3,7 @@
 // La huella (dataHash) que va a la cadena se calcula con esos CSV. FIRMS no guarda el mismo archivo para
 // siempre (la ventana de "últimas 24 h" se mueve), así que sin una copia nadie podría rehacer la huella.
 // Cada reporte deja una carpeta datos-reportes/<fecha UTC>/ con los CSV (mismos nombres que sample-data/)
-// y huellas.json. Cualquiera la verifica con:  node src/index.mjs verificar-hash --tx 0x… --datos <carpeta>
+// y huellas.json. Cualquiera la verifica con:  node src/index.mjs verificar-hash --tx <hash> --datos <carpeta>
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 

@@ -19,6 +19,10 @@ No existe ninguna función para retirar el fondo.
 - Un cuartel tiene que habilitar USDC en su cuenta para cobrar. Si no lo hizo, su parte queda en el fondo de la zona.
 - Cada uso renueva la vigencia de los datos guardados.
 
+## Operarlo
+
+Cómo reportar un incendio, verificar un pago y desplegar otro contrato en la red de prueba: [`docs/tecnico/CORRER-EN-LOCAL.md`](../docs/tecnico/CORRER-EN-LOCAL.md). El contrato vigente y sus cuentas: [`docs/tecnico/DIRECCIONES.md`](../docs/tecnico/DIRECCIONES.md).
+
 ## Probar
 
 ```bash

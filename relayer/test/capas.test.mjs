@@ -247,3 +247,42 @@ test("persistencia: un incendio visto un solo día queda en espera y uno más ch
   assert.equal(r.enEspera.focos, 5);
   assert.equal(r.enEspera.dias, 1);
 });
+
+test("la hora del dato es la última vez que cada satélite vio el incendio, no la última detección de la provincia", () => {
+  const fila = (lat, lon, fecha, hora) => ({ latitude: String(lat), longitude: String(lon), acq_date: fecha, acq_time: hora, confidence: "h" });
+  const incendio = (dia, hora) => [0, 1, 2].map((i) => fila(-24.5 + i * 0.005, -64.5, dia, hora));
+  const datos = {
+    // NOAA-20 ve el incendio los días 1 y 2, y el día 3 una quema suelta a más de 100 km.
+    noaa20: { focos: [...incendio("2026-12-01", "1700"), ...incendio("2026-12-02", "1710"), fila(-23.5, -63.5, "2026-12-03", "1720")] },
+    noaa21: { focos: [...incendio("2026-12-01", "1800"), ...incendio("2026-12-02", "1810")] },
+  };
+  contarPorCapas(datos, ["noaa20", "noaa21"]);
+  assert.equal(datos.noaa20.incendio, 3);
+  // La quema suelta del día 3 no mueve la hora: con ella, el mismo incendio se podría cobrar otra vez.
+  assert.equal(datos.noaa20.horaIncendio, Date.parse("2026-12-02T17:10:00Z") / 1000);
+  assert.equal(datos.noaa21.horaIncendio, Date.parse("2026-12-02T18:10:00Z") / 1000);
+  // Sin incendio elegido no hay hora que reportar.
+  const nada = { noaa20: { focos: [] }, noaa21: { focos: [] } };
+  contarPorCapas(nada, ["noaa20", "noaa21"]);
+  assert.equal(nada.noaa20.horaIncendio, 0);
+});
+
+test("un incendio grande ya apagado no tapa a uno activo más chico", () => {
+  const fila = (lat, lon, fecha, hora) => ({ latitude: String(lat), longitude: String(lon), acq_date: fecha, acq_time: hora, confidence: "h" });
+  const grupo = (lat, n, dia, hora) => Array.from({ length: n }, (_, i) => fila(lat + i * 0.005, -64.5, dia, hora));
+  const armar = () => ({
+    // A: 10 píxeles, vistos el 4 y el 5 de madrugada. B: 5 píxeles, vistos el 5 y el 6 a la tarde.
+    noaa20: { focos: [...grupo(-24.5, 10, "2026-12-04", "0500"), ...grupo(-24.5, 10, "2026-12-05", "0500"), ...grupo(-23.0, 5, "2026-12-05", "1700"), ...grupo(-23.0, 5, "2026-12-06", "1700")] },
+    noaa21: { focos: [...grupo(-24.5, 10, "2026-12-04", "0510"), ...grupo(-24.5, 10, "2026-12-05", "0510"), ...grupo(-23.0, 5, "2026-12-05", "1710"), ...grupo(-23.0, 5, "2026-12-06", "1710")] },
+  });
+  const ahora = Date.parse("2026-12-06T20:00:00Z") / 1000;
+  // Sin pedir frescura gana el más grande, aunque lleve más de un día sin verse.
+  const viejo = armar();
+  contarPorCapas(viejo, ["noaa20", "noaa21"]);
+  assert.equal(viejo.noaa20.incendio, 10);
+  // Al reportar se pide que los dos satélites lo hayan visto en las últimas 24 h: gana el que está ardiendo.
+  const fresco = armar();
+  contarPorCapas(fresco, ["noaa20", "noaa21"], { frescoDesde: ahora - 24 * 3600 });
+  assert.equal(fresco.noaa20.incendio, 5);
+  assert.equal(fresco.noaa21.horaIncendio, Date.parse("2026-12-06T17:10:00Z") / 1000);
+});

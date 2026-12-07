@@ -1,0 +1,31 @@
+# Compilación verificable del contrato (SEP-0055).
+#
+# Al subir una etiqueta "contrato-v…" se compila el contrato desde este código en GitHub, se le graba
+# de qué repositorio salió y se publica una constancia firmada por GitHub junto al archivo compilado.
+# El contrato que se publique en la red tiene que ser ESE archivo (el adjunto en la publicación de
+# GitHub), no uno compilado en una computadora propia: así cualquiera puede ir desde la huella del
+# contrato en la red hasta el código exacto que lo produjo.
+#
+# Cómo comprobarlo: docs/tecnico/COMPILACION-VERIFICABLE.md
+name: Contrato verificable
+
+on:
+  push:
+    tags: ["contrato-v*"]
+
+permissions:
+  contents: write       # crear la publicación y adjuntar el archivo compilado
+  id-token: write       # firmar la constancia
+  attestations: write   # publicarla
+
+jobs:
+  compilar:
+    # Fijado por identificador completo, revisado el 7 de diciembre de 2026 (versión v28.1.0).
+    # Para actualizarlo: leer el archivo en el identificador nuevo antes de cambiarlo acá.
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@6b16426dd3a61715ddddf83a2df322a6371fe071 # v28.1.0
+    with:
+      release_name: ${{ github.ref_name }}
+      relative_path: stellar
+      package: brasa-fund
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}

@@ -2,7 +2,7 @@
 
 > **Primera versión.** Este documento describe el contrato en Solidity que se usó durante el hackathon. La versión vigente corre en Stellar: ver [`stellar/README.md`](../../stellar/README.md).
 
-> Desplegado y verificado en Avalanche Fuji el 13/11/2026. Es el contrato que lee la web (`web/public/deployment.fuji.json`).
+> Desplegado y verificado en Avalanche Fuji el 13/11/2026. Era el contrato que leía la web (`avalanche/despliegues/deployment.fuji.json`).
 
 ## Dónde está
 
@@ -11,7 +11,7 @@
 | BrasaFund v3 | [`0x96b950d62Cae3eE39c5325144c78d0CBDA9d6057`](https://build.avax.network/explorer/fuji/c-chain/address/0x96b950d62Cae3eE39c5325144c78d0CBDA9d6057) |
 | Código verificado | [Sourcify, coincidencia exacta](https://sourcify.dev/server/repo-ui/43113/0x96b950d62Cae3eE39c5325144c78d0CBDA9d6057) |
 | Bloque de despliegue | 60986787 |
-| Archivo de despliegue | `web/public/deployment.fuji-v3.json` |
+| Archivo de despliegue | `avalanche/despliegues/deployment.fuji-v3.json` |
 | Donación de 0,01 USDC | [`0x841e…c39c`](https://build.avax.network/explorer/fuji/c-chain/tx/0x841e41303da62b7e79fcdf7708f7814f959317793fea60efca9b4a80785ac39c) |
 | Donación de 9,9 USDC | [`0x0971…b7fb`](https://build.avax.network/explorer/fuji/c-chain/tx/0x09713d3061570eebd4e625d69135bfab799a2f54bafffaf2102f696ce132b7fb) |
 | Saldo del fondo de Salta | 9,415 USDC de prueba |
@@ -69,14 +69,11 @@ El código nuevo pasó por revisiones propias y externas antes de desplegarse. L
 ## Cómo se prueba
 
 ```bash
-npm run instalar
+npm run instalar:avalanche
+npm run test:avalanche
 ```
 
-```bash
-npm test
-```
-
-Son 154 tests: 116 del contrato y 38 del oráculo.
+Son los 116 tests del contrato. El oráculo de esta versión tenía 38 más; quedó en el historial del repo: ver [`avalanche/README.md`](../../avalanche/README.md).
 
 ## Comandos de la federación
 

@@ -1,4 +1,4 @@
-// La misma capa de cadena que chain.ts, para el contrato del fondo en Stellar.
+// Lectura del contrato del fondo en Stellar y donación desde la billetera.
 //
 // El USDC de Stellar tiene 7 decimales y la web trabaja con 6: los montos se convierten acá, al
 // leer y al enviar, y el resto de la web no cambia.
@@ -142,10 +142,16 @@ export async function quoteSplitStellar(d: Deployment, amount: bigint, coverFee:
   return { net: aWeb(r.net), fee: aWeb(r.fee), total: aWeb(r.total) };
 }
 
-/** Saldo de USDC de una cuenta. Si todavía no habilitó USDC, la red responde con error y se muestra cero. */
+/**
+ * Saldo de USDC de una cuenta. Si todavía no habilitó USDC, el contrato del activo responde con error y se
+ * muestra cero. Cualquier otra falla (la red, el servidor) se deja pasar: no saber el saldo no es tener cero.
+ */
 export async function usdcBalanceStellar(d: Deployment, who: string): Promise<bigint> {
   const S = await sdk();
-  return leer(S, d, d.usdc, "balance", new S.Address(who).toScVal()).then(aWeb, () => 0n);
+  return leer(S, d, d.usdc, "balance", new S.Address(who).toScVal()).then(aWeb, (e: unknown) => {
+    if (/trustline|error\(contract/i.test(String((e as Error)?.message ?? e))) return 0n;
+    throw e;
+  });
 }
 
 // --- Billetera: Stellar Wallets Kit (Varial, xBull, Lobstr, Albedo y otras) ---
@@ -191,7 +197,7 @@ export async function donarStellar(
   d: Deployment,
   amount: bigint,
   coverFee: boolean,
-  onStep: (s: { paso: "approve" | "donar"; hash: string }) => void,
+  onHash: (hash: string) => void,
 ): Promise<string> {
   const S = await sdk();
   const K = await kit(d);
@@ -216,7 +222,7 @@ export async function donarStellar(
   const { signedTxXdr } = await K.signTransaction(lista.toXDR(), { networkPassphrase: red(d), address });
   const envio = await server.sendTransaction(S.TransactionBuilder.fromXDR(signedTxXdr, red(d)));
   if (envio.status === "ERROR") throw new Error("La red rechazó la transacción.");
-  onStep({ paso: "donar", hash: envio.hash });
+  onHash(envio.hash);
   for (let i = 0; i < 40; i++) {
     await new Promise((ok) => setTimeout(ok, 1500));
     const r = await server.getTransaction(envio.hash);
@@ -238,7 +244,7 @@ export function errorStellar(texto: string): string | null {
   if (bajo.includes("trustline")) return "Tu cuenta todavía no tiene habilitado USDC. Agregalo en tu billetera y probá de nuevo.";
   if (bajo.includes("resulting balance is not within the allowed range") || bajo.includes("balance is not sufficient"))
     return "No te alcanza el USDC para esta donación.";
-  if (bajo.includes("account not found") || bajo.includes("not found")) return "Tu cuenta todavía no existe en esta red. Necesita un poco de XLM para activarse.";
+  if (bajo.includes("account not found")) return "Tu cuenta todavía no existe en esta red. Necesita un poco de XLM para activarse.";
   if (bajo.includes("rejected") || bajo.includes("denied") || bajo.includes("cancel") || bajo.includes("closed the modal"))
     return "Cancelaste la operación en la billetera.";
   if (n) return "El contrato rechazó la operación. No se movió dinero.";

@@ -27,7 +27,18 @@ pub const MAX_REPORT_SPREAD: u64 = 3 * HOUR;
 /// El dato de NASA más nuevo que usa un reporte no puede tener más de 24 h.
 pub const MAX_DATA_AGE: u64 = 24 * HOUR;
 pub const MAX_RECIPIENTS_PER_GROUP: u32 = 25;
+/// Cuarteles que se pueden asignar a un incendio y entidades de asistencia por zona. Un pago les
+/// transfiere a todos en una sola transacción y la red limita cuánto puede hacer una transacción:
+/// con más de 31 destinatarios el pago entero fallaba. 15 + 10 deja margen.
+pub const MAX_RESPONDERS: u32 = 15;
+pub const MAX_ASSISTANCE: u32 = 10;
 pub const MAX_COOLDOWN: u64 = 30 * DAY;
+/// Piso de la espera entre pagos: los dos días de datos que mira el oráculo. Con una espera menor
+/// (o de cero) el mismo incendio podría cobrar varias veces seguidas.
+pub const MIN_COOLDOWN: u64 = 2 * DAY;
+/// Techo del mínimo de focos de una zona. Un mínimo imposible (un error de tipeo) crearía una
+/// zona que recibe donaciones y no paga nunca.
+pub const MAX_MIN_HOTSPOTS: u32 = 10_000;
 /// Tope de cordura: 1 millón de USDC por hectárea (USDC en Stellar tiene 7 decimales).
 pub const MAX_COST_PER_HA: i128 = 1_000_000 * 10_000_000;
 /// Una asignación de cuarteles a un incendio vale, como mucho, 30 días.
@@ -474,12 +485,29 @@ fn active_of(env: &Env, list: &Vec<BytesN<32>>) -> Vec<(BytesN<32>, Address)> {
     out
 }
 
+/// Cobra la comisión de una donación directa. El donante la paga sí o sí: si no le alcanza, la
+/// donación entera falla.
 fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, fee: i128) {
     if fee == 0 {
         return;
     }
     token.transfer(donor, &cfg.treasury, &fee);
     FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
+}
+
+/// Pasa a la tesorería la comisión que el donante ya dejó en el contrato y devuelve lo que salió.
+/// La tesorería no se puede cambiar: si no puede recibir (por ejemplo, perdió la línea de
+/// confianza de USDC), la comisión se queda en la zona en vez de trabar todas las donaciones.
+fn forward_fee(env: &Env, cfg: &Config, token: &TokenClient, fee: i128) -> i128 {
+    if fee == 0 {
+        return 0;
+    }
+    let me = env.current_contract_address();
+    if !matches!(token.try_transfer(&me, &cfg.treasury, &fee), Ok(Ok(()))) {
+        return 0;
+    }
+    FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
+    fee
 }
 
 fn pay(
@@ -714,9 +742,9 @@ impl BrasaFund {
         }
         let in_range = |c: i128| (0..=MAX_COST_PER_HA).contains(&c);
         let cost_per_ha = cost_combat_per_ha + cost_logistics_per_ha + cost_assist_per_ha;
-        if min_hotspots == 0
+        if !(1..=MAX_MIN_HOTSPOTS).contains(&min_hotspots)
             || !(1..=MAX_PER_EVENT).contains(&max_per_event)
-            || cooldown > MAX_COOLDOWN
+            || !(MIN_COOLDOWN..=MAX_COOLDOWN).contains(&cooldown)
             || !in_range(cost_combat_per_ha)
             || !in_range(cost_logistics_per_ha)
             || !in_range(cost_assist_per_ha)
@@ -763,8 +791,17 @@ impl BrasaFund {
         }
         let key = group_key(kind, &zone_id);
         let mut list = load_list(&env, &key);
-        if list.len() >= MAX_RECIPIENTS_PER_GROUP {
+        let cap = if kind == Kind::Assistance { MAX_ASSISTANCE } else { MAX_RECIPIENTS_PER_GROUP };
+        if list.len() >= cap {
             return Err(Error::TooManyRecipients);
+        }
+        // Una billetera, una credencial por zona: con dos, cobraría doble.
+        for k in [DataKey::Stations(zone_id.clone()), DataKey::Assistance(zone_id.clone())] {
+            for other in load_list(&env, &k).iter() {
+                if load_recipient(&env, &other)?.wallet == wallet {
+                    return Err(Error::BadConfig);
+                }
+            }
         }
         let active_from = env.ledger().timestamp() + config(&env).recipient_delay;
         save_recipient(
@@ -790,7 +827,7 @@ impl BrasaFund {
         require_federation(&env);
         bump_instance(&env);
         load_zone(&env, &zone_id)?;
-        if ids.len() > MAX_RECIPIENTS_PER_GROUP {
+        if ids.len() > MAX_RESPONDERS {
             return Err(Error::TooManyRecipients);
         }
         let now = env.ledger().timestamp();
@@ -864,15 +901,17 @@ impl BrasaFund {
         }
         let token = TokenClient::new(&env, &cfg.usdc);
         let me = env.current_contract_address();
-        // Se acredita lo que de verdad llegó, no lo pedido.
+        // El donante paga el total (aporte y comisión) en una sola transferencia obligatoria: no
+        // puede quedarse sin pagar la comisión. Se acredita lo que de verdad llegó, no lo pedido.
         let before = token.balance(&me);
-        token.transfer(&donor, &me, &split.net);
-        let received = token.balance(&me) - before;
+        token.transfer(&donor, &me, &split.total);
+        let arrived = token.balance(&me) - before;
+        let fee = forward_fee(&env, &cfg, &token, split.fee.min(arrived));
+        let received = arrived - fee;
         zone.balance += received;
         zone.total_donated += received;
         save_zone(&env, &zone_id, &zone);
-        take_fee(&env, &cfg, &token, &donor, split.fee);
-        Donated { target_id: zone_id, donor, net: received, fee: split.fee, direct: false }.publish(&env);
+        Donated { target_id: zone_id, donor, net: received, fee, direct: false }.publish(&env);
         Ok(())
     }
 

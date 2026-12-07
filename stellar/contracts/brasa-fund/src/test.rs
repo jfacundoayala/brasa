@@ -12,6 +12,7 @@ use soroban_sdk::{
 const USDC: i128 = 10_000_000; // 7 decimales
 const T0: u64 = 1_800_000_000;
 const DELAY: u64 = 3600;
+const COOLDOWN: u64 = MIN_COOLDOWN;
 
 fn id(env: &Env, n: u8) -> BytesN<32> {
     BytesN::from_array(env, &[n; 32])
@@ -79,13 +80,13 @@ fn base(mock: bool) -> Ctx {
 /// demora cumplida y 1.000 USDC donados.
 fn ready() -> (Ctx, Address, Address, Address) {
     let c = base(true);
-    c.fund.create_zone(&c.zone, &c.polygon, &3, &3600, &(500 * USDC), &(2 * USDC), &USDC, &USDC);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &(2 * USDC), &USDC, &USDC);
     let (s1, s2, a1) = (Address::generate(&c.env), Address::generate(&c.env), Address::generate(&c.env));
     c.fund.add_recipient(&id(&c.env, 11), &c.zone, &Kind::Station, &s1);
     c.fund.add_recipient(&id(&c.env, 12), &c.zone, &Kind::Station, &s2);
     c.fund.add_recipient(&id(&c.env, 21), &c.zone, &Kind::Assistance, &a1);
     c.env.ledger().set_timestamp(T0 + DELAY);
-    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11)]), &(T0 + DAY));
+    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11)]), &(T0 + 5 * DAY));
     c.mint.mint(&c.donor, &(10_000 * USDC));
     c.fund.donate_to_zone(&c.donor, &c.zone, &(1_000 * USDC), &true);
     (c, s1, s2, a1)
@@ -138,21 +139,24 @@ fn no_acepta_dos_oraculos_iguales() {
 #[test]
 fn crea_zona_una_sola_vez_y_valida() {
     let c = base(true);
-    c.fund.create_zone(&c.zone, &c.polygon, &3, &3600, &(500 * USDC), &USDC, &0, &0);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &USDC, &0, &0);
     assert_eq!(c.fund.zone(&c.zone).min_hotspots, 3);
     assert_eq!(
-        c.fund.try_create_zone(&c.zone, &c.polygon, &3, &3600, &USDC, &USDC, &0, &0),
+        c.fund.try_create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &USDC, &0, &0),
         Err(Ok(Error::ZoneExists))
     );
     let otra = id(&c.env, 2);
     for (min, cooldown, max, cost) in [
-        (0u32, 3600u64, USDC, USDC),
+        (0u32, COOLDOWN, USDC, USDC),
+        (MAX_MIN_HOTSPOTS + 1, COOLDOWN, USDC, USDC),
         (3, MAX_COOLDOWN + 1, USDC, USDC),
-        (3, 3600, 0, USDC),
-        (3, 3600, MAX_PER_EVENT + 1, USDC),
-        (3, 3600, USDC, 0),
-        (3, 3600, USDC, -1),
-        (3, 3600, USDC, MAX_COST_PER_HA + 1),
+        (3, MIN_COOLDOWN - 1, USDC, USDC),
+        (3, 0, USDC, USDC),
+        (3, COOLDOWN, 0, USDC),
+        (3, COOLDOWN, MAX_PER_EVENT + 1, USDC),
+        (3, COOLDOWN, USDC, 0),
+        (3, COOLDOWN, USDC, -1),
+        (3, COOLDOWN, USDC, MAX_COST_PER_HA + 1),
     ] {
         assert_eq!(
             c.fund.try_create_zone(&otra, &c.polygon, &min, &cooldown, &max, &cost, &0, &0),
@@ -164,27 +168,28 @@ fn crea_zona_una_sola_vez_y_valida() {
 #[test]
 fn solo_la_federacion_crea_zonas() {
     let c = base(false);
-    assert!(c.fund.try_create_zone(&c.zone, &c.polygon, &3, &3600, &USDC, &USDC, &0, &0).is_err());
+    assert!(c.fund.try_create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &USDC, &0, &0).is_err());
 }
 
 #[test]
 fn credenciales_alta_tope_y_baja() {
     let c = base(true);
-    c.fund.create_zone(&c.zone, &c.polygon, &3, &3600, &USDC, &USDC, &0, &0);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &USDC, &0, &0);
     let w = Address::generate(&c.env);
     assert_eq!(
         c.fund.try_add_recipient(&id(&c.env, 50), &id(&c.env, 2), &Kind::Station, &w),
         Err(Ok(Error::UnknownZone))
     );
-    for n in 0..MAX_RECIPIENTS_PER_GROUP as u8 {
-        c.fund.add_recipient(&id(&c.env, 50 + n), &c.zone, &Kind::Station, &w);
+    c.fund.add_recipient(&id(&c.env, 50), &c.zone, &Kind::Station, &w);
+    for n in 1..MAX_RECIPIENTS_PER_GROUP as u8 {
+        c.fund.add_recipient(&id(&c.env, 50 + n), &c.zone, &Kind::Station, &Address::generate(&c.env));
     }
     assert_eq!(
         c.fund.try_add_recipient(&id(&c.env, 50), &c.zone, &Kind::Station, &w),
         Err(Ok(Error::BadConfig))
     );
     assert_eq!(
-        c.fund.try_add_recipient(&id(&c.env, 200), &c.zone, &Kind::Station, &w),
+        c.fund.try_add_recipient(&id(&c.env, 200), &c.zone, &Kind::Station, &Address::generate(&c.env)),
         Err(Ok(Error::TooManyRecipients))
     );
     assert_eq!(c.fund.recipient(&id(&c.env, 50)).active_from, T0 + DELAY);
@@ -193,6 +198,19 @@ fn credenciales_alta_tope_y_baja() {
     assert!(!c.fund.recipient(&id(&c.env, 50)).active);
     assert_eq!(c.fund.station_ids(&c.zone).len(), MAX_RECIPIENTS_PER_GROUP - 1);
     c.fund.add_recipient(&id(&c.env, 200), &c.zone, &Kind::Station, &w);
+    // Una billetera, una credencial por zona: ni como otro cuartel ni como asistencia.
+    c.fund.revoke_recipient(&id(&c.env, 51));
+    for kind in [Kind::Station, Kind::Assistance] {
+        assert_eq!(c.fund.try_add_recipient(&id(&c.env, 201), &c.zone, &kind, &w), Err(Ok(Error::BadConfig)));
+    }
+    // La asistencia tiene su propio tope, más bajo.
+    for n in 0..MAX_ASSISTANCE as u8 {
+        c.fund.add_recipient(&id(&c.env, 210 + n), &c.zone, &Kind::Assistance, &Address::generate(&c.env));
+    }
+    assert_eq!(
+        c.fund.try_add_recipient(&id(&c.env, 240), &c.zone, &Kind::Assistance, &Address::generate(&c.env)),
+        Err(Ok(Error::TooManyRecipients))
+    );
     assert_eq!(c.fund.try_revoke_recipient(&id(&c.env, 250)), Err(Ok(Error::UnknownRecipient)));
 }
 
@@ -260,7 +278,7 @@ fn donar_valida_minimo_y_zona() {
 #[test]
 fn nadie_dona_en_nombre_de_otro() {
     let c = base(true);
-    c.fund.create_zone(&c.zone, &c.polygon, &3, &3600, &USDC, &USDC, &0, &0);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &USDC, &0, &0);
     c.mint.mint(&c.donor, &(100 * USDC));
     c.env.set_auths(&[]);
     assert!(c.fund.try_donate_to_zone(&c.donor, &c.zone, &(10 * USDC), &true).is_err());
@@ -382,7 +400,7 @@ fn espera_entre_pagos_y_dato_nuevo() {
     let viejo0 = report(&c, 0, 5);
     let viejo1 = report(&c, 1, 5);
     assert_eq!(c.fund.try_report_fire(&viejo0, &viejo1), Err(Ok(Error::CooldownActive)));
-    c.env.ledger().set_timestamp(T0 + DELAY + 3600);
+    c.env.ledger().set_timestamp(T0 + DELAY + COOLDOWN);
     // Pasó la espera, pero la observación es anterior al último pago.
     assert_eq!(c.fund.try_report_fire(&viejo0, &viejo1), Err(Ok(Error::StaleReport)));
     // Reporte nuevo con el mismo dato de NASA de uno de los sensores: no paga dos veces.
@@ -415,7 +433,7 @@ fn sin_asignacion_vigente_no_libera() {
 #[test]
 fn zona_sin_fondos_registra_el_evento_y_no_gasta_la_espera() {
     let c = base(true);
-    c.fund.create_zone(&c.zone, &c.polygon, &3, &3600, &(500 * USDC), &USDC, &0, &0);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &USDC, &0, &0);
     assert_eq!(c.fund.report_fire(&report(&c, 0, 5), &report(&c, 1, 5)), 1);
     assert_eq!(c.fund.zone(&c.zone).last_release, 0);
 }
@@ -522,7 +540,7 @@ fn con_moneda_de_prueba() -> (Ctx, MockTokenClient<'static>, Address, Address) {
     );
     c.fund = BrasaFundClient::new(&c.env, &c.fund_id);
     c.token = TokenClient::new(&c.env, &token_id);
-    c.fund.create_zone(&c.zone, &c.polygon, &3, &3600, &(500 * USDC), &USDC, &0, &0);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &USDC, &0, &0);
     let (s1, s2) = (Address::generate(&c.env), Address::generate(&c.env));
     c.fund.add_recipient(&id(&c.env, 11), &c.zone, &Kind::Station, &s1);
     c.fund.add_recipient(&id(&c.env, 12), &c.zone, &Kind::Station, &s2);
@@ -682,4 +700,71 @@ fn cada_uso_renueva_la_vigencia_de_la_zona() {
         c.env.storage().persistent().get_ttl(&DataKey::Zone(c.zone.clone()))
     });
     assert!(ttl >= 100 * 17_280, "vigencia de {ttl} ledgers");
+}
+
+// ------------------------------------------------------------------ arreglos de la auditoría
+#[test]
+fn un_pago_con_todos_los_destinatarios_que_admite_la_zona_entra() {
+    let c = base(true);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &(2 * USDC), &USDC, &USDC);
+    // El entorno de prueba suma el gasto de todas las llamadas; los límites por transacción de la red
+    // (como el tamaño de los eventos, que es lo que fallaba con 32 destinatarios) se siguen aplicando.
+    c.env.cost_estimate().budget().reset_unlimited();
+    let mut cuarteles = Vec::new(&c.env);
+    let mut billeteras = std::vec::Vec::new();
+    for n in 0..MAX_RESPONDERS as u8 {
+        let w = Address::generate(&c.env);
+        c.fund.add_recipient(&id(&c.env, 30 + n), &c.zone, &Kind::Station, &w);
+        cuarteles.push_back(id(&c.env, 30 + n));
+        billeteras.push(w);
+    }
+    for n in 0..MAX_ASSISTANCE as u8 {
+        let w = Address::generate(&c.env);
+        c.fund.add_recipient(&id(&c.env, 60 + n), &c.zone, &Kind::Assistance, &w);
+        billeteras.push(w);
+    }
+    c.env.ledger().set_timestamp(T0 + DELAY);
+    // Un cuartel más que el tope no se puede asignar.
+    c.fund.add_recipient(&id(&c.env, 90), &c.zone, &Kind::Station, &Address::generate(&c.env));
+    let mut de_mas = cuarteles.clone();
+    de_mas.push_back(id(&c.env, 90));
+    assert_eq!(c.fund.try_set_responders(&c.zone, &de_mas, &(T0 + DAY)), Err(Ok(Error::TooManyRecipients)));
+    c.fund.set_responders(&c.zone, &cuarteles, &(T0 + DAY));
+    c.mint.mint(&c.donor, &(10_000 * USDC));
+    c.fund.donate_to_zone(&c.donor, &c.zone, &(1_000 * USDC), &true);
+    // 5 focos = 70 ha x 4 USDC = 280 USDC entre 15 cuarteles y 10 entidades, en una sola transacción.
+    c.fund.report_fire(&report(&c, 0, 5), &report(&c, 1, 5));
+    // Topes por transacción de la red principal (protocolo 29): 16.384 bytes de eventos, 200 entradas
+    // escritas, 400 millones de instrucciones. El de eventos es el más justo: este pago usa cerca del 80 %.
+    // Si alguien agranda un evento o sube los topes de destinatarios, esta prueba avisa antes que la red.
+    let gasto = c.env.cost_estimate().resources();
+    assert!(gasto.contract_events_size_bytes <= 14_000, "eventos: {} bytes", gasto.contract_events_size_bytes);
+    assert!(gasto.write_entries <= 100, "entradas escritas: {}", gasto.write_entries);
+    assert!(gasto.instructions <= 100_000_000, "instrucciones: {}", gasto.instructions);
+    assert!(billeteras.iter().all(|w| c.token.balance(w) > 0));
+    assert_eq!(billeteras.iter().map(|w| c.token.balance(w)).sum::<i128>(), 280 * USDC);
+}
+
+#[test]
+fn si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision() {
+    let (c, mock, ..) = con_moneda_de_prueba();
+    let antes = c.fund.zone_balance(&c.zone);
+    mock.block(&c.treasury);
+    let saldo = c.token.balance(&c.donor);
+    c.fund.donate_to_zone(&c.donor, &c.zone, &(100 * USDC), &true);
+    // El donante pagó el total igual; la comisión que no pudo salir se queda en la zona.
+    assert_eq!(c.token.balance(&c.donor), saldo - 105 * USDC);
+    assert_eq!(c.fund.zone_balance(&c.zone), antes + 105 * USDC);
+    assert_eq!(c.token.balance(&c.fund_id), c.fund.zone_balance(&c.zone));
+}
+
+#[test]
+fn un_donante_sin_saldo_para_la_comision_no_dona() {
+    let (c, mock, ..) = con_moneda_de_prueba();
+    let justo = Address::generate(&c.env);
+    mock.mint(&justo, &(100 * USDC));
+    // Tiene para el aporte y no para la comisión: la donación entera falla, no entra "gratis".
+    assert!(c.fund.try_donate_to_zone(&justo, &c.zone, &(100 * USDC), &true).is_err());
+    assert_eq!(c.token.balance(&justo), 100 * USDC);
+    assert_eq!(c.token.balance(&c.treasury), 50 * USDC);
 }

@@ -1,13 +1,11 @@
-// La librería de la red anterior (ethers) vive en evm.ts y se carga recién si el despliegue no es de Stellar.
-/** Una billetera del navegador (EIP-1193). */
-export type Eip1193Provider = { request(a: { method: string; params?: unknown[] | Record<string, unknown> }): Promise<unknown> };
-import { addrUrlStellar, errorStellar, explorerStellar, txUrlStellar } from "./stellar";
+// Lo que la web sabe de la cadena: el contrato del fondo en Stellar. La lectura y la donación viven en stellar.ts,
+// que se carga recién cuando hace falta para que el SDK no pese en la portada.
+import { addrUrlStellar, errorStellar, txUrlStellar } from "./stellar";
 
+/** web/public/deployment.stellar.json: a qué contrato y a qué zona apunta la web. */
 export type Deployment = {
-  network: "local" | "fuji" | "stellar-testnet";
-  /** En Stellar no hay número de red: se usa STELLAR_ID para que el resto de la web no cambie. */
-  chainId: number;
-  /** Solo Stellar: la frase que identifica la red. */
+  network: "stellar-testnet";
+  /** La frase que identifica la red. */
   passphrase?: string;
   rpc: string;
   explorer: string;
@@ -15,28 +13,17 @@ export type Deployment = {
   usdc: string;
   zoneId: string;
   zoneName: string;
-  /** 2 = contrato v2 (totales, polígono y hora del dato). 3 = v3 (cuarteles asignados por incendio). Sin versión = v1. */
   version?: number;
   /** Comisión en puntos básicos (500 = 5 %). Es fija en cada contrato. */
   feeBps?: number;
-  deployBlock?: number;
   polygonHash?: string;
   federation?: string;
+  /** Espera para que cobre una credencial nueva y para cambiar una clave de oráculo, en segundos. */
   recipientDelay?: number;
-  /** Solo v3: espera para cambiar una clave de oráculo, mínimo de donación y costo por hectárea (datos del despliegue). */
   oracleDelay?: number;
   minDonation?: string | number;
   costPerHa?: string | number;
 };
-
-/** El despliegue es el contrato de Stellar. Tiene todo lo del v3. */
-export const STELLAR_ID = -1;
-export const esStellar = (d: Deployment) => d.network === "stellar-testnet";
-
-/** v2 o posterior (totales, polígono, hora del dato). */
-export const esV2 = (d: Deployment) => esStellar(d) || (d.version ?? 1) >= 2;
-/** v3 o posterior (cuarteles asignados a cada incendio). */
-export const esV3 = (d: Deployment) => esStellar(d) || (d.version ?? 1) >= 3;
 
 export type Sensor = "noaa20" | "noaa21" | "modis";
 export type Focos = {
@@ -45,7 +32,7 @@ export type Focos = {
   fuente: string;
   zona: { nombre: string; bbox: [number, number, number, number]; poligono?: GeoJSON.Polygon | GeoJSON.MultiPolygon };
   /** confirmados: focos de alta confianza que el otro satélite también vio a menos de 2 km (solo NOAA-20 y NOAA-21). */
-  conteo: Record<Sensor, { total: number; altaConfianza: number; confirmados?: number }>;
+  conteo: Record<Sensor, { total: number; altaConfianza: number; confirmados?: number; incendio?: number }>;
   /** Hora (UTC, segundos) de la detección de NASA más nueva de los dos satélites VIIRS. */
   ultimaDeteccionUtc?: number;
   incendios?: Incendio[];
@@ -75,28 +62,25 @@ export const NIVEL_TEXTO: Record<1 | 2 | 3, string> = {
   3: "Nivel 3 · grave (más de 100 ha)",
 };
 
-/** Liberaciones ya hechas (web/public/liberaciones.json, por dirección de contrato). */
-export type Liberacion = {
-  tx: string;
-  eventId: number;
-  fecha: string;
-  focos: number;
-  liberadoUsdc: number;
-  /** Lo que fue a cuarteles y a damnificados, si se conoce el reparto exacto de ese pago. */
-  cuartelesUsdc?: number;
-  asistenciaUsdc?: number;
-};
-
-/** Link al código verificado del contrato (Sourcify, coincidencia exacta). */
-export const codigoUrl = (d: Deployment) =>
-  d.chainId === FUJI_ID ? `https://sourcify.dev/server/repo-ui/${d.chainId}/${d.fund}` : "";
-
-export const FUJI_ID = 43113;
-export const FUJI_EXPLORER = "https://explorer-test.avax.network/c-chain";
-export const FUJI_RPC = "https://api.avax-test.network/ext/bc/C/rpc";
-
 export const USDC_DECIMALS = 6;
 export const fmtUsdc = (v: bigint) => (Number(v) / 10 ** USDC_DECIMALS).toLocaleString("es-AR", { maximumFractionDigits: 2 });
+/**
+ * Pasa lo que escribe una persona a un número con punto decimal. La página muestra los montos a la argentina
+ * ("1.000" es mil), así que se leen igual: con coma, los puntos separan miles y la coma es el decimal
+ * ("1.234,5"); sin coma, dos o más grupos de tres cifras son miles ("12.000.000") y lo demás es un decimal
+ * ("12.5"). Un solo punto con tres cifras detrás ("1.000", "0.500") puede ser mil o uno: no se adivina, se
+ * devuelve un texto inválido para que la persona lo escriba sin punto ("1000") o con coma ("0,5").
+ */
+export function normalizarMonto(texto: string): string {
+  const s = texto.trim().replace(/\s/g, "");
+  if (s.includes(",")) return s.replace(/\./g, "").replace(",", ".");
+  if (/^[1-9]\d{0,2}(\.\d{3}){2,}$/.test(s)) return s.replace(/\./g, "");
+  return /^\d+\.\d{3}$/.test(s) ? "ambiguo" : s;
+}
+
+/** true si el monto se puede leer de dos maneras (ver `normalizarMonto`). */
+export const montoAmbiguo = (texto: string) => normalizarMonto(texto) === "ambiguo";
+
 /** Texto ("12.5") a unidades de USDC. Si no es un número con hasta 6 decimales, lanza un error. */
 export function parseUsdc(s: string): bigint {
   const m = /^(\d*)(?:\.(\d{0,6}))?$/.exec(s.trim());
@@ -104,100 +88,8 @@ export function parseUsdc(s: string): bigint {
   return BigInt(m[1] || "0") * 10n ** BigInt(USDC_DECIMALS) + BigInt((m[2] ?? "").padEnd(USDC_DECIMALS, "0"));
 }
 
-export function explorerBase(d: Deployment): string {
-  if (esStellar(d)) return explorerStellar(d);
-  if (d.chainId === FUJI_ID) return d.explorer || FUJI_EXPLORER;
-  return d.explorer || "";
-}
-export const txUrl = (d: Deployment, h: string) => (esStellar(d) ? txUrlStellar(d, h) : explorerBase(d) ? `${explorerBase(d)}/tx/${h}` : "");
-export const addrUrl = (d: Deployment, a: string) =>
-  esStellar(d) ? addrUrlStellar(d, a) : explorerBase(d) ? `${explorerBase(d)}/address/${a}` : "";
-
-// Billeteras que la web ofrece por nombre. Core es la de Avalanche y va primero.
-export type Billetera = { id: "core" | "metamask" | "otra" | "stellar"; nombre: string; provider: Eip1193Provider };
-const RDNS: Record<string, Billetera["id"]> = { "app.core.extension": "core", "io.metamask": "metamask" };
-const NOMBRE = { core: "Core", metamask: "MetaMask", otra: "mi billetera", stellar: "mi billetera de Stellar" } as const;
-/** En Stellar la billetera se elige en la ventana del kit: la web muestra un solo botón. */
-export const BILLETERA_STELLAR = { id: "stellar", nombre: NOMBRE.stellar } as const;
-type Anuncio = { info: { rdns: string; name: string }; provider: Eip1193Provider };
-const anunciadas = new Map<Billetera["id"], Eip1193Provider>();
-let escuchando = false;
-let elegida: Eip1193Provider | null = null;
-
-const sirve = (e: unknown): e is Eip1193Provider => typeof (e as Eip1193Provider | undefined)?.request === "function";
-
-/** Las billeteras instaladas en el navegador. Se presentan solas (EIP-6963) y responden en el mismo momento. */
-export function billeteras(): Billetera[] {
-  if (typeof window === "undefined") return [];
-  if (!escuchando) {
-    escuchando = true;
-    window.addEventListener("eip6963:announceProvider", (ev) => {
-      const d = (ev as CustomEvent<Anuncio>).detail;
-      const id = RDNS[d?.info?.rdns];
-      if (id && sirve(d.provider)) anunciadas.set(id, d.provider);
-    });
-  }
-  window.dispatchEvent(new Event("eip6963:requestProvider"));
-  const g = globalThis as unknown as { avalanche?: unknown; ethereum?: unknown };
-  const eth = sirve(g.ethereum) ? (g.ethereum as Eip1193Provider & { isMetaMask?: boolean; isAvalanche?: boolean }) : null;
-  // Respaldo para versiones que no se anuncian: Core se publica en window.avalanche y MetaMask marca window.ethereum.
-  const core = anunciadas.get("core") ?? (sirve(g.avalanche) ? g.avalanche : eth?.isAvalanche ? eth : null);
-  const metamask = anunciadas.get("metamask") ?? (eth?.isMetaMask && !eth.isAvalanche && eth !== core ? eth : null);
-  const lista: Billetera[] = [];
-  if (core) lista.push({ id: "core", nombre: NOMBRE.core, provider: core });
-  if (metamask) lista.push({ id: "metamask", nombre: NOMBRE.metamask, provider: metamask });
-  if (lista.length === 0 && eth) lista.push({ id: "otra", nombre: NOMBRE.otra, provider: eth });
-  return lista;
-}
-
-/** Deja elegida una billetera: desde acá, donar y cambiar de red van por esa. */
-export function elegir(id: Billetera["id"]): Eip1193Provider | null {
-  elegida = billeteras().find((b) => b.id === id)?.provider ?? null;
-  return elegida;
-}
-
-/** La billetera elegida o, si todavía no se eligió, la primera de la lista. */
-export function getEth(): Eip1193Provider | null {
-  return elegida ?? billeteras()[0]?.provider ?? null;
-}
-
-export async function switchTo(d: Deployment) {
-  const eth = getEth();
-  if (!eth) throw new Error("No hay billetera");
-  const chainId = "0x" + d.chainId.toString(16);
-  try {
-    await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
-  } catch (e) {
-    const code = (e as { code?: number }).code;
-    if (code !== 4902 && code !== -32603) throw e;
-    const isFuji = d.chainId === FUJI_ID;
-    await eth.request({
-      method: "wallet_addEthereumChain",
-      params: [
-        {
-          chainId,
-          chainName: isFuji ? "Avalanche Fuji C-Chain" : `brasa ${d.network} (${d.chainId})`,
-          nativeCurrency: { name: isFuji ? "Avalanche" : "Ether", symbol: isFuji ? "AVAX" : "ETH", decimals: 18 },
-          rpcUrls: [isFuji ? FUJI_RPC : d.rpc],
-          ...(explorerBase(d) ? { blockExplorerUrls: [explorerBase(d)] } : {}),
-        },
-      ],
-    });
-  }
-}
-
-/** bytes32 con texto ASCII ("cafayate") -> texto; si no es texto, 0x1234...abcd. */
-export function bytes32Label(id: string): string {
-  const hex = id.slice(2);
-  let out = "";
-  for (let i = 0; i < hex.length; i += 2) {
-    const c = parseInt(hex.slice(i, i + 2), 16);
-    if (c === 0) break;
-    if (c < 32 || c > 126) return `${id.slice(0, 8)}…${id.slice(-4)}`;
-    out += String.fromCharCode(c);
-  }
-  return out || `${id.slice(0, 8)}…${id.slice(-4)}`;
-}
+export const txUrl = (d: Deployment, h: string) => txUrlStellar(d, h);
+export const addrUrl = (d: Deployment, a: string) => addrUrlStellar(d, a);
 
 /** activeFrom: desde cuándo cobra (segundos UTC). Antes de esa hora es un alta pendiente, visible para todos. */
 export type Recipient = { id: string; label: string; wallet: string; kind: "station" | "assistance"; active: boolean; activeFrom: number };
@@ -215,32 +107,35 @@ export type ZoneData = {
   /** El mismo costo por hectárea, separado en combate, logística y asistencia a afectados. */
   costosHa: { combate: bigint; logistica: bigint; asistencia: bigint };
   balance: bigint;
-  /** Solo v2: todo lo donado y todo lo pagado desde que existe la zona (lo lleva el contrato). */
-  totalDonated: bigint | null;
-  totalReleased: bigint | null;
+  /** Todo lo donado y todo lo pagado desde que existe la zona (lo lleva el contrato). */
+  totalDonated: bigint;
+  totalReleased: bigint;
   hotspots: number;
-  /** Focos cruzados que pide el contrato para enviar (zones().minHotspots). Con menos, reportFire revierte. */
+  /** Focos que pide el contrato para pagar (`min_hotspots` de la zona). Con menos, `report_fire` falla. */
   minHotspots: number;
   recipients: Recipient[];
-  /** Solo v3: cuarteles que la federación asignó a la zona y hasta cuándo (segundos UTC). En v2: vacío y 0. */
+  /** Cuarteles que la federación asignó a la zona y hasta cuándo (segundos UTC). */
   responders: string[];
   respondersUntil: number;
-  /** Donación mínima que acepta el contrato (minDonation()). null si no se pudo leer. */
+  /** Donación mínima que acepta el contrato (`config().min_donation`). null si no se pudo leer. */
   minDonation: bigint | null;
   eventos: EventoLog[];
 };
 
-/** true si focos.json trae el cruce de los dos satélites (relayer v2). */
+/** true si focos.json trae el cruce de los dos satélites. */
 export const hayCruce = (f: Focos) => f.conteo.noaa20.confirmados !== undefined && f.conteo.noaa21.confirmados !== undefined;
 
 /**
- * Focos que usa la meta. Con el cruce (v2): de cada satélite, los que el otro también vio a menos de 2 km; el contrato
+ * Focos que usa la meta. Con el cruce: de cada satélite, los que el otro también vio a menos de 2 km; el contrato
  * toma el menor. Sin cruce (datos viejos): el menor de los dos conteos de alta confianza.
  */
-export const confirmados = (f: Focos) =>
-  hayCruce(f)
-    ? Math.min(f.conteo.noaa20.confirmados!, f.conteo.noaa21.confirmados!)
-    : Math.min(f.conteo.noaa20.altaConfianza, f.conteo.noaa21.altaConfianza);
+export const confirmados = (f: Focos) => {
+  const { noaa20: a, noaa21: b } = f.conteo;
+  // Regla vigente: los focos de cada satélite en el incendio más grande que ven los dos (lo que reporta el oráculo).
+  if (a.incendio !== undefined && b.incendio !== undefined) return Math.min(a.incendio, b.incendio);
+  // Archivos de focos anteriores a esa regla.
+  return hayCruce(f) ? Math.min(a.confirmados!, b.confirmados!) : Math.min(a.altaConfianza, b.altaConfianza);
+};
 
 /**
  * Nivel de incendio (regla simple, sobre focos confirmados por dos sensores):
@@ -254,74 +149,36 @@ export function nivel(n: number): "bajo" | "medio" | "alto" | "crítico" {
 }
 
 export async function loadZone(d: Deployment, hotspots: number): Promise<ZoneData> {
-  if (esStellar(d)) return (await import("./stellar")).loadZoneStellar(d, hotspots);
-  return (await import("./evm")).loadZoneEvm(d, hotspots);
+  return (await import("./stellar")).loadZoneStellar(d, hotspots);
 }
 
 export type Reparto = { net: bigint; fee: bigint; total: bigint };
 
 /** Cómo reparte el contrato un aporte. coverFee=false: la comisión sale del monto; true: se suma. */
 export async function quoteSplit(d: Deployment, amount: bigint, coverFee: boolean): Promise<Reparto> {
-  if (esStellar(d)) return (await import("./stellar")).quoteSplitStellar(d, amount, coverFee);
-  return (await import("./evm")).quoteSplitEvm(d, amount, coverFee);
+  return (await import("./stellar")).quoteSplitStellar(d, amount, coverFee);
 }
 
 export async function usdcBalance(d: Deployment, who: string): Promise<bigint> {
-  if (esStellar(d)) return (await import("./stellar")).usdcBalanceStellar(d, who);
-  return (await import("./evm")).usdcBalanceEvm(d, who);
+  return (await import("./stellar")).usdcBalanceStellar(d, who);
 }
 
-/** approve(total) y donateToZone(monto, coverFee). Avisa cada paso con onStep. */
-export async function donar(
-  d: Deployment,
-  amount: bigint,
-  coverFee: boolean,
-  total: bigint,
-  onStep: (s: { paso: "approve" | "donar"; hash: string }) => void,
-): Promise<string> {
-  if (esStellar(d)) return (await import("./stellar")).donarStellar(d, amount, coverFee, onStep);
-  return (await import("./evm")).donarEvm(d, amount, coverFee, total, onStep);
+/** donate_to_zone(monto, coverFee): una sola firma. Avisa con onHash cuando la transacción ya fue enviada. */
+export async function donar(d: Deployment, amount: bigint, coverFee: boolean, onHash: (hash: string) => void): Promise<string> {
+  return (await import("./stellar")).donarStellar(d, amount, coverFee, onHash);
 }
 
-/** Errores propios del contrato, en castellano. */
-const ERRORES_CONTRATO: Record<string, string> = {
-  BelowMinDonation: "El monto es menor que la donación mínima del fondo.",
-  UnknownZone: "El fondo no tiene cargada esta zona.",
-  RecipientInactive: "Ese destinatario no está activo.",
-  NotYetActive: "Ese destinatario todavía no puede recibir. Su alta está en espera.",
-};
-
+/** Un error de la billetera, de la red o del contrato, en una frase en castellano. */
 export function errorCorto(e: unknown): string {
-  type Err = {
-    code?: string | number;
-    reason?: string;
-    shortMessage?: string;
-    message?: string;
-    data?: unknown;
-    revert?: { name?: string };
-    info?: { error?: { code?: number; message?: string; data?: unknown } };
-    error?: { code?: number; message?: string; data?: unknown };
-  };
+  type Err = { code?: string | number; message?: string; error?: { message?: string } };
   const x = (e ?? {}) as Err;
-  const interno = x.info?.error ?? x.error;
-  const texto = [x.shortMessage, x.message, x.reason, interno?.message].filter(Boolean).join(" ");
-  const bajo = texto.toLowerCase();
+  const texto = [typeof e === "string" ? e : "", x.message, x.error?.message].filter(Boolean).join(" ");
   const deStellar = errorStellar(texto);
   if (deStellar) return deStellar;
-  if (x.code === "ACTION_REJECTED" || x.code === 4001 || interno?.code === 4001 || bajo.includes("user rejected") || bajo.includes("user denied"))
-    return "Cancelaste la operación en la billetera.";
-  // Error con nombre del contrato: ethers lo decodifica en revert.name; si no, se busca el nombre en el texto.
-  const nombre = x.revert?.name ?? Object.keys(ERRORES_CONTRATO).find((k) => texto.includes(k));
-  if (nombre && ERRORES_CONTRATO[nombre]) return ERRORES_CONTRATO[nombre];
-  if (bajo.includes("transfer amount exceeds balance") || bajo.includes("erc20insufficientbalance"))
-    return "No te alcanza el USDC para esta donación.";
-  if (x.code === "INSUFFICIENT_FUNDS" || bajo.includes("insufficient funds")) return "Te falta AVAX para pagar el gas.";
-  if (x.code === -32603 || interno?.code === -32603 || bajo.includes("internal json-rpc error"))
-    return "La red no respondió. Probá de nuevo en unos segundos.";
-  if (x.code === "CALL_EXCEPTION") return "El contrato rechazó la operación. No se movió dinero.";
-  if (x.code === "NETWORK_ERROR" || x.code === "TIMEOUT" || x.code === "SERVER_ERROR")
+  const bajo = texto.toLowerCase();
+  if (bajo.includes("failed to fetch") || bajo.includes("networkerror") || bajo.includes("timeout"))
     return "La red no respondió. Probá de nuevo en unos segundos.";
   // Nunca un código crudo solo: si hay texto se muestra corto, con una frase delante.
-  const msg = (x.shortMessage || x.message || "").slice(0, 120);
+  const msg = texto.slice(0, 120);
   return msg ? `Algo falló: ${msg}` : "Algo falló. Probá de nuevo.";
 }

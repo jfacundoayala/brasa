@@ -8,26 +8,25 @@ Hoy corre en la red de prueba de Stellar, con USDC de prueba.
 
 | Parte | Código | Qué hace |
 |---|---|---|
-| Contrato | `avalanche/contracts/BrasaFund.sol` | Guarda el fondo, verifica las firmas y libera el dinero. No tiene función de retiro |
-| Oráculo | `relayer/src/` | Baja los focos de NASA FIRMS, cruza los dos satélites, calcula la huella y firma los reportes |
-| Buzón de firmas | `relayer/src/buzon.mjs` | Cada firmante publica su firma y quien envía junta el par |
+| Contrato | `stellar/contracts/brasa-fund/` | Guarda el fondo, exige la autorización de los dos oráculos y libera el dinero. No tiene función de retiro |
+| Oráculo | `relayer/src/` | Baja los focos de NASA FIRMS, los pasa por las capas de detección, calcula la huella y firma los reportes |
+| Buzón de firmas | `relayer/src/buzon.mjs` | Cada oráculo publica su firma, sin claves, y quien envía junta el par |
 | Web | `web/` | Mapa público y donación desde la billetera del visitante. Está alojada en Vercel |
-| Scripts | `avalanche/scripts/` | Despliegue, alta de la federación y asignación de cuarteles |
-| Hook local | `.githooks/` | Frena un commit que tenga una clave privada |
+| Hook local | `.githooks/` | Frena un commit que tenga una clave privada o una clave secreta de Stellar |
 
 ## Quién puede hacer qué
 
-- **Cualquiera:** donar (`donateToZone`, `donateToRecipient`) y enviar un par de reportes ya firmados (`reportFire`).
-- **Federación:** crear zonas, acreditar y dar de baja destinatarios, asignar cuarteles a un incendio, proponer o cancelar el cambio de una clave de firma y traspasar su rol. No puede mover el fondo.
-- **Dos firmantes,** uno por satélite: firmar reportes. Ninguno puede liberar solo.
+- **Cualquiera:** donar (`donate_to_zone`, `donate_to_recipient`) y enviar un par de reportes ya autorizados por los dos oráculos (`report_fire`).
+- **Federación:** crear zonas, acreditar y dar de baja destinatarios, asignar cuarteles a un incendio, proponer o cancelar el cambio de un oráculo y traspasar su rol. No puede mover el fondo.
+- **Dos oráculos,** uno por satélite: cada uno autoriza su reporte. Ninguno puede liberar solo.
 - **Visitante de la web:** solo lee. Firma sus donaciones con su propia billetera.
 
 ## Qué hay que proteger
 
 1. El saldo en USDC de cada zona.
 2. Que el dinero llegue solo a los cuarteles asignados y a las entidades de asistencia acreditadas, con la regla pública.
-3. Las claves de los dos firmantes y la de la federación.
-4. La dirección del contrato que usa la web (`web/public/deployment.json`).
+3. Las claves de los dos oráculos y la de la federación.
+4. La dirección del contrato que usan la web y el oráculo (`web/public/deployment.stellar.json`).
 
 ## Amenazas y qué las frena
 
@@ -41,7 +40,8 @@ Hoy corre en la red de prueba de Stellar, con USDC de prueba.
 | Acreditarse justo antes de un incendio para cobrar | Una credencial nueva queda visible en la cadena y recién cobra pasada la demora |
 | Desviar la parte de los bomberos a otro cuartel | Cobran solo los cuarteles que la federación asignó a ese incendio. Sin asignación, el fondo no libera |
 | Cambiar la regla de una zona después de recibir donaciones | Los parámetros de la zona y la comisión quedan fijos al crearse |
-| Publicar una firma falsa en el buzón | El buzón acepta solo a los firmantes, y el contrato comprueba cada firma contra las dos claves registradas |
+| Publicar una firma falsa en el buzón | El buzón acepta solo las cuentas de GitHub del equipo. Quien envía comprueba cada firma antes de mandarla, y el contrato exige la autorización de las dos cuentas de oráculo registradas |
+| Cambiar el reporte de un archivo de firma | La autorización cubre un reporte exacto. Si el archivo muestra otro, `enviar` lo rechaza, y el contrato también |
 | Alterar los datos externos que muestra la web | Solo cambia lo que se ve. La meta que libera el contrato sale de los reportes firmados |
 | Cambiar la dirección del contrato en la web | El archivo entra por pull request con tests. La dirección está publicada y la billetera la muestra antes de firmar |
 | Trabar todos los pagos con una cuenta que no puede cobrar | Ese monto queda en el fondo y los demás destinatarios cobran igual |
@@ -56,4 +56,4 @@ El navegador consulta NASA FIRMS (a través de un archivo guardado con la web), 
 
 ## Límites de esta etapa
 
-Hoy el equipo opera las dos claves de firma y la federación. Qué cambia en el piloto: tabla "Hoy y paso siguiente" de [`SECURITY.md`](../../SECURITY.md#hoy-y-paso-siguiente). La auditoría externa es el paso previo a la red principal.
+Hoy el equipo opera las dos claves de oráculo y la federación. Qué cambia en el piloto: tabla "Hoy y paso siguiente" de [`SECURITY.md`](../../SECURITY.md#hoy-y-paso-siguiente). La auditoría externa es el paso previo a la red principal.

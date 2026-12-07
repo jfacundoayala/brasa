@@ -21,7 +21,7 @@ Thumbs.db
 # datos generados por el demo local
 web/public/ultimo-reporte.json
 
-# generado por el deploy / tipos generados
+# despliegue para probar en local / tipos generados de la primera versión
 web/public/deployment.json
 avalanche/types/
 

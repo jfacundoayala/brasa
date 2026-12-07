@@ -12,23 +12,18 @@ import {
   confirmados,
   donar,
   errorCorto,
-  type Billetera,
-  billeteras,
-  elegir,
   fmtUsdc,
   loadZone,
   parseUsdc,
+  normalizarMonto,
+  montoAmbiguo,
   quoteSplit,
   type Reparto,
-  switchTo,
   txUrl,
   usdcBalance,
   NIVEL_COLOR,
   NIVEL_NOMBRE,
   NIVEL_TEXTO,
-  type Liberacion,
-  esStellar,
-  BILLETERA_STELLAR,
 } from "@/lib/chain";
 import { CONF_NAME, SENSOR_NAME } from "./Mapa";
 import Logo from "./Logo";
@@ -50,7 +45,7 @@ const Mapa = dynamic(() => import("./Mapa"), { ssr: false, loading: () => <div c
 
 type Tx =
   | { s: "idle" }
-  | { s: "pendiente"; paso: "approve" | "donar"; hash: string }
+  | { s: "pendiente"; hash: string }
   | { s: "ok"; hash: string }
   | { s: "error"; msg: string };
 
@@ -81,17 +76,11 @@ export default function Brasa() {
   const [selInc, setSelInc] = useState<number | null>(null);
 
   const [account, setAccount] = useState<string | null>(null);
-  const [chainId, setChainId] = useState<number | null>(null);
-  const [hasWallet, setHasWallet] = useState(true);
-  const [wallets, setWallets] = useState<Pick<Billetera, "id" | "nombre">[]>([]);
-  const [walletId, setWalletId] = useState<Billetera["id"] | null>(null);
   const [amount, setAmount] = useState("100");
   const [cubrir, setCubrir] = useState(false);
   const [reparto, setReparto] = useState<Reparto | null>(null);
   const [saldo, setSaldo] = useState<bigint | null>(null);
   const [tx, setTx] = useState<Tx>({ s: "idle" });
-  const [libs, setLibs] = useState<Liberacion[]>([]);
-  const [libAnterior, setLibAnterior] = useState(false);
   const [dolar, setDolar] = useState<Dolar | null>(null);
   // Departamento del incendio elegido (se busca en el mapa de departamentos al tocarlo)
   const [deptoSel, setDeptoSel] = useState<{ id: number; lat: number; nombre: string | null } | null>(null);
@@ -113,8 +102,8 @@ export default function Brasa() {
 
   // Datos de ejecucion (los genera otra parte)
   useEffect(() => {
-    // deployment.json lo escribe el deploy local (no va a git). En el sitio publicado se usa deployment.stellar.json,
-    // que sí está en el repo y apunta al contrato de la red de prueba de Stellar.
+    // deployment.json es para probar en local contra otro contrato de Stellar (no va a git). En el sitio publicado se usa
+    // deployment.stellar.json, que sí está en el repo y apunta al contrato de la red de prueba.
     // En producción se va directo a ese archivo: así la consola del sitio publicado no muestra un 404.
     const leerPublicado = () => fetch("/deployment.stellar.json", { cache: "no-store" }).then((r) => r.json());
     const leerDeploy = () =>
@@ -128,7 +117,7 @@ export default function Brasa() {
         setDep(d);
         setFocos(f);
       })
-      .catch(() => setLoadErr("No pude leer deployment.json o focos.json."));
+      .catch(() => setLoadErr("No pude leer deployment.stellar.json o focos.json."));
     fetch("/focos-ejemplo.json")
       .then((r) => (r.ok ? r.json() : null))
       .then(setFocosEj)
@@ -139,27 +128,6 @@ export default function Brasa() {
     setSel(null);
     setSelInc(null);
   };
-
-  // Liberaciones ya hechas (las anota el relayer en liberaciones.json, por contrato)
-  useEffect(() => {
-    if (!dep) return;
-    fetch("/liberaciones.json", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((t: Record<string, Liberacion[] | string>) => {
-        const k = Object.keys(t).find((x) => x.toLowerCase() === dep.fund.toLowerCase());
-        const v = k ? t[k] : [];
-        const propias = Array.isArray(v) ? v : [];
-        // Si este contrato todavía no liberó, se muestra el último pago de la versión anterior.
-        // En Stellar no: esos pagos son de otra red y su comprobante no está en este explorador.
-        const otras = (esStellar(dep) ? [] : Object.values(t))
-          .filter((x): x is Liberacion[] => Array.isArray(x))
-          .flat()
-          .sort((a, b) => a.fecha.localeCompare(b.fecha));
-        setLibAnterior(propias.length === 0 && otras.length > 0);
-        setLibs(propias.length ? propias : otras.slice(-1));
-      })
-      .catch(() => setLibs([]));
-  }, [dep]);
 
   const refreshZone = useCallback(() => {
     if (!dep || !focos) return;
@@ -174,77 +142,31 @@ export default function Brasa() {
   }, [dep, focos]);
   useEffect(refreshZone, [refreshZone]);
 
-  // Billeteras instaladas: solo en el cliente. Si alguna ya está abierta en este sitio, se sigue con esa.
+  // La billetera se elige en la ventana del kit. Si ya hay una cuenta conectada en este sitio, se sigue con esa.
   useEffect(() => {
     if (!dep) return;
-    if (esStellar(dep)) {
-      // En Stellar la billetera se elige en la ventana del kit. Si ya hay una cuenta conectada, se sigue con esa.
-      setHasWallet(true);
-      setWallets([BILLETERA_STELLAR]);
-      let sigue = true;
-      import("@/lib/stellar")
-        .then((m) => m.cuentaStellar(dep))
-        .then((a) => {
-          if (!sigue || !a) return;
-          setWalletId("stellar");
-          setAccount(a);
-          setChainId(dep.chainId);
-        })
-        .catch(() => {});
-      return () => {
-        sigue = false;
-      };
-    }
-    const lista = billeteras();
-    setHasWallet(lista.length > 0);
-    setWallets(lista.map(({ id, nombre }) => ({ id, nombre })));
-    let vivo = true;
-    (async () => {
-      for (const b of lista) {
-        const a = (await b.provider.request({ method: "eth_accounts" }).catch(() => [])) as string[];
-        if (!vivo) return;
-        if (a?.[0]) {
-          elegir(b.id);
-          setWalletId(b.id);
-          return;
-        }
-      }
-    })();
+    let sigue = true;
+    import("@/lib/stellar")
+      .then((m) => m.cuentaStellar(dep))
+      .then((a) => {
+        if (sigue && a) setAccount(a);
+      })
+      .catch(() => {});
     return () => {
-      vivo = false;
+      sigue = false;
     };
   }, [dep]);
 
-  // Cuenta y red de la billetera elegida
-  useEffect(() => {
-    if (!walletId || walletId === "stellar") return;
-    const eth = elegir(walletId);
-    if (!eth) return;
-    const onAcc = (a: string[]) => setAccount(a[0] ?? null);
-    const onChain = (c: string) => setChainId(parseInt(c, 16));
-    eth.request({ method: "eth_accounts" }).then((a) => setAccount((a as string[])[0] ?? null)).catch(() => {});
-    eth.request({ method: "eth_chainId" }).then((c) => onChain(c as string)).catch(() => {});
-    const e = eth as unknown as { on?: (n: string, f: (x: never) => void) => void; removeListener?: (n: string, f: (x: never) => void) => void };
-    e.on?.("accountsChanged", onAcc as never);
-    e.on?.("chainChanged", onChain as never);
-    return () => {
-      e.removeListener?.("accountsChanged", onAcc as never);
-      e.removeListener?.("chainChanged", onChain as never);
-    };
-  }, [walletId]);
-
-  const netOk = !!dep && chainId === dep.chainId;
-
   // Saldo de USDC del donante
   useEffect(() => {
-    if (!dep || !account || !netOk) return setSaldo(null);
+    if (!dep || !account) return setSaldo(null);
     usdcBalance(dep, account).then(setSaldo).catch(() => setSaldo(null));
-  }, [dep, account, netOk, tx]);
+  }, [dep, account, tx]);
 
   // Reparto que cotiza el contrato (aporte, comisión y total)
   const monto = useMemo(() => {
     try {
-      const v = parseUsdc(amount.replace(",", "."));
+      const v = parseUsdc(normalizarMonto(amount));
       return v > 0n ? v : null;
     } catch {
       return null;
@@ -259,43 +181,19 @@ export default function Brasa() {
     };
   }, [dep, monto, cubrir]);
 
-  async function connect(id: Billetera["id"]) {
-    if (id === "stellar") {
-      if (!dep) return;
-      try {
-        const a = await (await import("@/lib/stellar")).conectarStellar(dep);
-        setWalletId("stellar");
-        setAccount(a);
-        setChainId(dep.chainId);
-      } catch (e) {
-        setTx({ s: "error", msg: errorCorto(e) });
-      }
-      return;
-    }
-    const eth = elegir(id);
-    if (!eth) return;
-    setWalletId(id);
-    try {
-      const a = (await eth.request({ method: "eth_requestAccounts" })) as string[];
-      setAccount(a[0] ?? null);
-      setChainId(parseInt((await eth.request({ method: "eth_chainId" })) as string, 16));
-    } catch (e) {
-      setTx({ s: "error", msg: errorCorto(e) });
-    }
-  }
-  async function cambiar() {
+  async function connect() {
     if (!dep) return;
     try {
-      await switchTo(dep);
+      setAccount(await (await import("@/lib/stellar")).conectarStellar(dep));
     } catch (e) {
       setTx({ s: "error", msg: errorCorto(e) });
     }
   }
   async function onDonar() {
-    if (!dep || monto === null || reparto === null || chainId !== dep.chainId) return;
+    if (!dep || !account || monto === null || reparto === null) return;
     try {
-      setTx({ s: "pendiente", paso: esStellar(dep) ? "donar" : "approve", hash: "" });
-      const hash = await donar(dep, monto, cubrir, reparto.total, (st) => setTx({ s: "pendiente", paso: st.paso, hash: st.hash }));
+      setTx({ s: "pendiente", hash: "" });
+      const hash = await donar(dep, monto, cubrir, (h) => setTx({ s: "pendiente", hash: h }));
       setTx({ s: "ok", hash });
       refreshZone();
     } catch (e) {
@@ -303,12 +201,8 @@ export default function Brasa() {
     }
   }
 
-  // v2: lo pagado lo suma el contrato (zoneTotals). v1: lo anota el relayer en liberaciones.json.
-  const delContrato = zone?.totalReleased != null ? Number(zone.totalReleased) / 1e6 : null;
-  const anotado = libs.reduce((a, x) => a + x.liberadoUsdc, 0);
-  // Mientras el contrato nuevo no libere, se muestra lo que ya pagó la versión anterior.
-  const liberado = delContrato != null && !(delContrato === 0 && libAnterior) ? delContrato : anotado;
-  const ultimaLib = libs.length ? libs[libs.length - 1] : null;
+  // Lo pagado lo suma el contrato (`total_released` de la zona).
+  const liberado = zone ? Number(zone.totalReleased) / 1e6 : 0;
   const pct = zone && zone.target > 0n ? Math.min(100, Number((zone.balance * 10000n) / zone.target) / 100) : 0;
   const f = sel !== null && focos ? focos.focos[sel] : null;
   const inc = selInc !== null && focos?.incendios ? focos.incendios[selInc] : null;
@@ -327,8 +221,7 @@ export default function Brasa() {
   const total = reparto ? reparto.total : null;
   const sinSaldo = saldo !== null && total !== null && saldo < total;
   const busy = tx.s === "pendiente";
-  const stellar = !!dep && esStellar(dep);
-  const redName = dep ? (stellar ? "la red de prueba de Stellar" : dep.chainId === 43113 ? "Avalanche Fuji" : `red local (${dep.chainId})`) : "";
+  const redName = "la red de prueba de Stellar";
 
   const nInc = focos?.incendios?.length ?? 0;
   const puntosGlobo = useMemo(() => (focos?.incendios ?? []).map((x) => ({ lat: x.lat, lon: x.lon, nivel: x.nivel })), [focos]);
@@ -368,7 +261,7 @@ export default function Brasa() {
   ];
   const CIFRAS = [
     { n: "2", t: "satélites tienen que ver el mismo fuego" },
-    { n: "2", t: stellar ? "oráculos independientes por cada pago" : "firmas independientes por cada pago" },
+    { n: "2", t: "oráculos independientes por cada pago" },
     { n: "0", t: "funciones de retiro en el contrato" },
     { n: "6", t: "capas de detección antes de pagar" },
   ];
@@ -548,7 +441,12 @@ export default function Brasa() {
                   </div>
                 ) : (
                   <div className={`${tarjeta} p-6`}>
-                    <p className="m-0 text-sm font-semibold text-tinta-2">El fondo de Salta</p>
+                    <p className="m-0 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-tinta-2">
+                      El fondo de Salta
+                      <span className="rounded-full bg-papel-2 px-2.5 py-0.5 text-xs font-medium text-tinta-2" title="El USDC de esta red es de prueba y no tiene valor">
+                        Red de prueba
+                      </span>
+                    </p>
                     {zoneErr && <p className="error">{zoneErr}</p>}
                     {!zone && !zoneErr && <p className="m-0 mt-2 text-tinta-2">Leyendo el fondo…</p>}
                     {zone && (
@@ -557,7 +455,11 @@ export default function Brasa() {
                           <Cuenta n={Number(zone.balance) / 1e6} /> <span className="text-2xl text-tinta-2">USDC</span>
                         </p>
                         <p className="m-0 mt-1 text-[15px] text-tinta-2">
-                          {zone.target > 0n ? `recaudados de una meta de ${fmtUsdc(zone.target)}` : "listos para el próximo incendio confirmado"}
+                          {zone.target === 0n
+                            ? "listos para el próximo incendio confirmado"
+                            : zone.balance >= zone.target
+                              ? `en el fondo: la meta de ${fmtUsdc(zone.target)} ya está cubierta`
+                              : `recaudados de una meta de ${fmtUsdc(zone.target)}`}
                         </p>
                         {zone.target > 0n && (
                           <div
@@ -574,11 +476,11 @@ export default function Brasa() {
                         <dl className="m-0 mt-6 grid grid-cols-2 gap-4">
                           <div>
                             <dd className="m-0 font-display text-2xl font-bold text-tinta"><Cuenta n={nConf} /></dd>
-                            <dt className="text-sm text-tinta-2">{nConf === 1 ? "incendio confirmado" : "incendios confirmados"}</dt>
+                            <dt className="text-sm text-tinta-2">{nConf === 1 ? "incendio confirmado" : "incendios confirmados"} por los dos satélites</dt>
                           </div>
                           <div>
                             <dd className="m-0 font-display text-2xl font-bold text-tinta"><Cuenta n={liberado} /></dd>
-                            <dt className="text-sm text-tinta-2">USDC ya enviados</dt>
+                            <dt className="text-sm text-tinta-2">USDC ya enviados a quienes lo combaten</dt>
                           </div>
                         </dl>
                       </>
@@ -624,7 +526,7 @@ export default function Brasa() {
               </p>
               <ul className="m-0 mt-8 grid list-none gap-4 p-0 text-[17px] text-tinta">
                 {[
-                  [<IcoVerificado key="a" size={20} />, stellar ? "Una sola firma desde tu billetera de Stellar." : "Dos firmas desde tu billetera."],
+                  [<IcoVerificado key="a" size={20} />, "Una sola firma desde tu billetera de Stellar."],
                   [<IcoOjo key="b" size={20} />, `La comisión de ${dep ? (dep.feeBps ?? 500) / 100 : 5} % se ve antes de confirmar.`],
                   [<IcoCandado key="c" size={20} />, "El fondo no tiene función de retiro: solo paga a cuarteles y damnificados verificados."],
                 ].map(([ico, txt], i) => (
@@ -685,6 +587,11 @@ export default function Brasa() {
                 <p className="m-0 mt-2 text-sm text-tinta-2">
                   1 USDC = 1 dólar digital.{minDon !== null && <> Mínimo: {fmtUsdc(minDon)} USDC.</>}
                 </p>
+                {montoAmbiguo(amount) && (
+                  <p className="m-0 mt-2 rounded-xl bg-aviso/10 px-3 py-2 text-sm text-tinta" role="alert">
+                    No sé si eso es mil o uno. Escribí los miles sin punto (1000) y los decimales con coma (0,5).
+                  </p>
+                )}
                 {bajoMinDon && minDon !== null && (
                   <p className="m-0 mt-2 rounded-xl bg-aviso/10 px-3 py-2 text-sm text-tinta" role="alert">
                     Con este monto llegan menos de {fmtUsdc(minDon)} USDC al fondo. Subí un poco el monto.
@@ -716,38 +623,23 @@ export default function Brasa() {
                 )}
 
                 <div className="mt-5 grid gap-2">
-                  {!hasWallet && !stellar ? (
-                    <a className={`${btnPrimario} w-full`} href="https://metamask.io/download/" target="_blank" rel="noreferrer">
-                      Instalar una billetera
-                    </a>
-                  ) : !account ? (
-                    wallets.map((b, i) => (
-                      <button key={b.id} type="button" className={`${i === 0 ? btnPrimario : btnSecundario} w-full`} onClick={() => connect(b.id)}>
-                        Abrir {b.nombre}
-                      </button>
-                    ))
-                  ) : !netOk ? (
-                    <div role="alert" className="rounded-2xl bg-aviso/10 p-4 text-[15px] text-tinta">
-                      <p className="m-0">
-                        <b>Tu billetera está en otra red.</b> Para donar tiene que estar en {redName}.
-                      </p>
-                      <button type="button" className={`${btnPrimario} mt-3 w-full`} onClick={cambiar}>
-                        Cambiar de red
-                      </button>
-                    </div>
+                  {!account ? (
+                    <button type="button" className={`${btnPrimario} w-full`} onClick={connect}>
+                      Abrir mi billetera de Stellar
+                    </button>
                   ) : (
-                    <button type="button" className={`${btnPrimario} w-full`} onClick={onDonar} disabled={busy || !netOk || reparto === null || sinSaldo || bajoMinDon}>
+                    <button type="button" className={`${btnPrimario} w-full`} onClick={onDonar} disabled={busy || reparto === null || sinSaldo || bajoMinDon}>
                       {busy ? "Esperando tu firma…" : `Donar ${reparto ? fmtUsdc(reparto.total) : ""} USDC`}
                     </button>
                   )}
                 </div>
 
                 <p className="m-0 mt-3 text-sm text-tinta-2" role="status" aria-live="polite">
-                  {account && netOk && tx.s === "idle" && `Billetera lista (${short(account)}).`}
+                  {account && tx.s === "idle" && `Billetera lista (${short(account)}).`}
                 </p>
                 {tx.s === "pendiente" && (
                   <p className="m-0 mt-2 rounded-xl bg-aviso/10 px-3 py-2 text-[15px] text-tinta">
-                    {stellar ? (tx.hash ? "Enviando tu donación…" : "Firmá la donación en tu billetera…") : tx.paso === "approve" ? "1 de 2 · Autorizá el USDC en tu billetera…" : "2 de 2 · Enviando tu donación…"}{" "}
+                    {tx.hash ? "Enviando tu donación…" : "Firmá la donación en tu billetera…"}{" "}
                     {tx.hash && dep && <Hash d={dep} h={tx.hash} />}
                   </p>
                 )}
@@ -766,24 +658,16 @@ export default function Brasa() {
 
                 <details className="mt-5 text-[15px] text-tinta-2">
                   <summary className="cursor-pointer font-semibold text-tinta">¿Primera vez? Mirá cómo</summary>
-                  {stellar ? (
-                    <ol className="m-0 mt-2 grid gap-1.5 pl-5">
-                      <li>Instalá una billetera de Stellar, por ejemplo Varial, xBull o Lobstr.</li>
-                      <li>Habilitá USDC en tu cuenta.</li>
-                      <li>Volvé acá y doná. Es una sola firma.</li>
-                    </ol>
-                  ) : (
-                    <ol className="m-0 mt-2 grid gap-1.5 pl-5">
-                      <li>Instalá una billetera digital.</li>
-                      <li>Cargá USDC en tu cuenta.</li>
-                      <li>Volvé acá y doná.</li>
-                    </ol>
-                  )}
+                  <ol className="m-0 mt-2 grid gap-1.5 pl-5">
+                    <li>Instalá una billetera de Stellar, por ejemplo Varial, xBull o Lobstr.</li>
+                    <li>Habilitá USDC en tu cuenta.</li>
+                    <li>Volvé acá y doná. Es una sola firma.</li>
+                  </ol>
                 </details>
                 <details className="mt-3 text-[15px] text-tinta-2" id="terminos">
                   <summary className="cursor-pointer font-semibold text-tinta">Antes de donar, leé esto</summary>
                   <ul className="m-0 mt-2 grid gap-1.5 pl-5">
-                    <li>Hoy funciona en {redName || "una red de prueba"}: el USDC es de prueba y no tiene valor.</li>
+                    <li>Hoy funciona en {redName}: el USDC es de prueba y no tiene valor.</li>
                     <li>El dinero no pasa por brasa: el fondo paga solo, según la regla pública, a destinatarios verificados.</li>
                     <li>La detección es una estimación de satélite, con unas 3 horas de demora. No es un parte oficial ni un seguro.</li>
                     <li>Donás solo si sos mayor de edad. Una donación enviada no se puede deshacer.</li>
@@ -823,17 +707,9 @@ export default function Brasa() {
                   Ver el contrato <IcoExterno />
                 </a>
               )}
-              {ultimaLib && dep ? (
-                <a className={`${btn} border border-solid border-white/25 bg-transparent text-white hover:border-white/60`} href={txUrl(dep, ultimaLib.tx)} target="_blank" rel="noreferrer">
-                  Ver el último pago <IcoExterno />
-                </a>
-              ) : (
-                stellar && (
-                  <a className={`${btn} border border-solid border-white/25 bg-transparent text-white hover:border-white/60`} href="/pago">
-                    Ver un pago, paso a paso
-                  </a>
-                )
-              )}
+              <a className={`${btn} border border-solid border-white/25 bg-transparent text-white hover:border-white/60`} href="/pago">
+                Ver un pago, paso a paso
+              </a>
               <Link className={`${btn} border border-solid border-white/25 bg-transparent text-white hover:border-white/60`} href="/fundamentos">
                 Cómo funciona por dentro
               </Link>
@@ -862,7 +738,7 @@ export default function Brasa() {
           </nav>
         </div>
         <p className="m-0 border-0 border-t border-solid border-linea px-5 py-5 text-center text-xs">
-          Focos: NASA FIRMS (VIIRS) · Aviso rápido: GOES-19 (INPE) · Mapa: Esri, Vantor, Earthstar Geographics y © OpenStreetMap contributors · Red: {stellar ? "Stellar (red de prueba)" : redName}
+          Focos: NASA FIRMS (VIIRS) · Aviso rápido: GOES-19 (INPE) · Mapa: Esri, Vantor, Earthstar Geographics y © OpenStreetMap contributors · Red: Stellar (red de prueba)
         </p>
       </footer>
     </MotionConfig>

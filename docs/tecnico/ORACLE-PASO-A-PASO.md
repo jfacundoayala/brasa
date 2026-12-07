@@ -1,11 +1,11 @@
 # Oracle Cloud paso a paso: la web y los datos de NASA siempre al día
 
-> Propuesta para el piloto. Hoy la web corre en Vercel. Paso siguiente: una VM de Oracle Cloud (Always Free) siempre prendida, que baja los focos de NASA cada 3 horas y sirve la web. Más adelante puede alojar el relayer de una federación.
+> Propuesta para el piloto. Hoy la web corre en Vercel. Paso siguiente: una VM de Oracle Cloud (Always Free) siempre prendida, que baja los focos de NASA cada 3 horas y sirve la web. Más adelante puede alojar el oráculo de una federación.
 
-> **No confundir:** en el track, "Oracle" es **la empresa Oracle** y su nube. El **oráculo** de blockchain es otra cosa: es quien le lleva el dato de NASA al contrato, y en brasa ya existe (dos firmantes, `firmar` y `enviar`). Esta guía es para **alojar la web** en Oracle Cloud.
+> **No confundir:** en el track, "Oracle" es **la empresa Oracle** y su nube. El **oráculo** de blockchain es otra cosa: es quien le lleva el dato de NASA al contrato, y en brasa ya existe (dos cuentas de Stellar, `firmar` y `enviar`). Esta guía es para **alojar la web** en Oracle Cloud.
 > Atajo: con el repo clonado en la VM, `bash ~/brasa/deploy/setup-vm.sh` hace los pasos 4 a 10.
 
-> **Objetivo:** que la web de brasa tenga un **link público** y muestre **datos de NASA en vivo**, corriendo en una VM de Oracle Cloud. Todo es testnet.
+> **Objetivo:** que la web de brasa tenga un **link público** y muestre **datos de NASA en vivo**, corriendo en una VM de Oracle Cloud. Todo es en la red de prueba.
 > Complementa [`../../relayer/deploy/ORACLE-VM.md`](../../relayer/deploy/ORACLE-VM.md). **Si hay diferencias, vale esta guía.**
 
 ## Lo que Oracle hace y lo que no
@@ -50,10 +50,7 @@ cd brasa
 cd ~/brasa/relayer && npm ci
 cd ~/brasa/web && npm ci
 ```
-La web publicada lee `web/public/deployment.fuji.json`, que ya apunta al contrato vigente. Para que el relayer use el mismo, copialo como `deployment.json` (no se sube a git):
-```bash
-cp ~/brasa/web/public/deployment.fuji.json ~/brasa/web/public/deployment.json
-```
+La web y el oráculo leen `web/public/deployment.stellar.json`, que ya apunta al contrato vigente en la red de prueba de Stellar. No hay nada que copiar.
 
 Archivo con la clave de FIRMS, **solo con esa clave**:
 ```bash
@@ -62,7 +59,7 @@ MAP_KEY=pegá_acá_tu_clave
 EOF
 chmod 600 ~/relayer.env
 ```
-**No pongas `ORACLE0_PRIVATE_KEY` ni `ORACLE1_PRIVATE_KEY` en este archivo.**
+**No pongas `ORACLE0_SECRET`, `ORACLE1_SECRET` ni `SENDER_SECRET` en este archivo.**
 
 ## Paso 7. Probar la descarga en vivo
 ```bash
@@ -93,7 +90,7 @@ Probá desde tu compu: `http://<IP-PUBLICA>:3000`.
 ```bash
 crontab -e
 ```
-Pegá (reemplaza la línea de `deploy/crontab.txt`, que usa `reportar` con claves de oráculo y **no hay que usar**):
+Pegá esta línea, la misma de [`relayer/deploy/crontab.txt`](../../relayer/deploy/crontab.txt). Solo baja datos: no reporta ni usa claves de oráculo.
 ```
 7 */3 * * * set -a; . /home/ubuntu/relayer.env; set +a; cd /home/ubuntu/brasa/relayer && /usr/bin/node src/index.mjs preparar --live >> /home/ubuntu/relayer.log 2>&1 && /usr/bin/pm2 restart brasa-web >> /home/ubuntu/relayer.log 2>&1
 ```
@@ -105,7 +102,7 @@ Si más adelante hacés `git pull` en la VM y falla por `focos.json`, corré ant
 - [ ] La dirección del contrato es la de [`../tecnico/DIRECCIONES.md`](../tecnico/DIRECCIONES.md).
 - [ ] `pm2 status` muestra `brasa-web` en *online*.
 - [ ] `tail ~/relayer.log` no tiene errores.
-- [ ] En la VM no hay claves de oráculo: `grep -c PRIVATE_KEY ~/relayer.env` da **0**.
+- [ ] En la VM no hay claves de oráculo: `grep -c SECRET ~/relayer.env` da **0**.
 
 ## Cuidados
 - **Always Free puede reclamar VMs inactivas** (poca CPU durante 7 días). Revisá el estado de la VM cada semana.

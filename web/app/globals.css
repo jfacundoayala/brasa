@@ -197,11 +197,6 @@ html { scroll-behavior: smooth; }
 .alerta-temprana.hay { background: rgba(255, 200, 87, .18); border: 1px solid #FFC857; }
 .alerta-temprana small { display: block; opacity: .75; margin-top: .2rem; }
 
-/* Pasos AVAX → USDC */
-.avax-pasos { margin: .5rem 0 .8rem; padding: .5rem .7rem; border: 1px solid rgba(232, 65, 66, .35); border-radius: 8px; }
-.avax-pasos summary { cursor: pointer; font-weight: 600; }
-.avax-pasos ol { padding-left: 1.2rem; display: grid; gap: .35rem; font-size: .9rem; }
-
 /* --- rediseño 12/11: portada que invita a donar, sin palabras técnicas --- */
 .top { margin-bottom: 0; }
 .menu { display: flex; gap: 4px; flex-wrap: wrap; }

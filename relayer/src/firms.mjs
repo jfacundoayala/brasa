@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { keccak256, toUtf8Bytes } from "ethers";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { distanciaKm, RADIO_KM } from "./incendios.mjs";
 
 // Polígono de la provincia de Salta (geoBoundaries ARG ADM1, CC BY 2.5). Es de baja resolución (límites de 2006):
@@ -15,10 +15,11 @@ export const POLIGONO_SALTA = JSON.parse(readFileSync(ARCHIVO_POLIGONO, "utf8"))
 
 /**
  * Huella del polígono: keccak256 del GeoJSON con saltos de línea LF (da lo mismo en Windows y en Linux).
- * Es la que guarda la zona en el contrato (deploy.mjs hace la misma cuenta) y la que firma cada reporte.
+ * Es la que guarda la zona en el contrato (`polygon_hash`) y la que lleva cada reporte.
  */
 export function huellaPoligono(ruta = ARCHIVO_POLIGONO) {
-  return keccak256(toUtf8Bytes(readFileSync(ruta, "utf8").replace(/\r\n/g, "\n")));
+  const texto = readFileSync(ruta, "utf8").replace(/\r\n/g, "\n");
+  return "0x" + Buffer.from(keccak_256(new TextEncoder().encode(texto))).toString("hex");
 }
 
 function enAnillo(lon, lat, anillo) {
@@ -37,8 +38,8 @@ export function enPoligono(lon, lat, geom = POLIGONO_SALTA) {
   return polis.some((p) => enAnillo(lon, lat, p[0]) && !p.slice(1).some((h) => enAnillo(lon, lat, h)));
 }
 
-// Zona del MVP: provincia de Salta (caja aproximada: oeste, sur, este, norte).
-export const BBOX = [-68.6, -26.4, -62.3, -22.0];
+// Zona del MVP: provincia de Salta (caja que contiene todo el polígono: oeste, sur, este, norte).
+export const BBOX = [-68.6, -26.4, -62.2, -21.9];
 
 // Sensores del MVP. El contrato exige DOS firmas de DOS sensores distintos.
 // Aclaración honesta: los dos son VIIRS procesados por NASA FIRMS; son independientes por satélite, no por operador.
@@ -87,6 +88,15 @@ export function cargarCsvLocal(ruta) {
   return parseCsv(readFileSync(ruta, "utf8"));
 }
 
+/** `fetch` con tiempo límite y un error que dice a quién no se pudo llegar (el de Node es solo "fetch failed"). */
+async function traer(url, ms, nombre) {
+  try {
+    return await fetch(url, { signal: AbortSignal.timeout(ms) });
+  } catch (e) {
+    throw new Error(`${nombre}: no pude bajar los datos de la NASA (${e.cause?.code ?? e.name}). Probá de nuevo en un rato.`);
+  }
+}
+
 /** Baja el CSV de la API de FIRMS (necesita MAP_KEY propia, gratis en firms.modaps.eosdis.nasa.gov/api/map_key). */
 export async function bajarFirms(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
   return parseCsv(await bajarFirmsTexto(fuenteApi, mapKey, dias, bbox));
@@ -97,7 +107,7 @@ export async function bajarFirms(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
 /** Igual que bajarFirms, pero devuelve el CSV tal cual llegó (para guardarlo y que la huella se pueda rehacer). */
 export async function bajarFirmsTexto(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
   const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${mapKey}/${fuenteApi}/${bbox.join(",")}/${dias}`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  const r = await traer(url, 30_000, `FIRMS ${fuenteApi}`);
   if (!r.ok) throw new Error(`FIRMS ${fuenteApi}: HTTP ${r.status}`);
   const t = await r.text();
   if (!t.startsWith("latitude")) throw new Error(`FIRMS ${fuenteApi}: respuesta inesperada`);
@@ -109,7 +119,7 @@ export async function bajarFirmsTexto(fuenteApi, mapKey, dias = 2, bbox = BBOX) 
  * Devuelve el CSV recortado (encabezado y filas tal cual las publica la NASA), para guardarlo y rehacer la huella.
  */
 export async function bajarFirmsPublicoTexto(ruta, bbox = BBOX) {
-  const r = await fetch(`https://firms.modaps.eosdis.nasa.gov/data/active_fire/${ruta}`, { signal: AbortSignal.timeout(120_000) });
+  const r = await traer(`https://firms.modaps.eosdis.nasa.gov/data/active_fire/${ruta}`, 120_000, `FIRMS ${ruta}`);
   if (!r.ok) throw new Error(`FIRMS ${ruta}: HTTP ${r.status}`);
   const lineas = (await r.text()).trim().split(/\r?\n/);
   if (!lineas[0]?.startsWith("latitude")) throw new Error(`FIRMS ${ruta}: respuesta inesperada`);

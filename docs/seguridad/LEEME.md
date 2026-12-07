@@ -9,9 +9,9 @@ Antes de publicarlo en la red de prueba se revisó con las guías de seguridad p
 - Las demoras se podían fijar en cero. Ahora tienen un mínimo de 1 hora.
 - Una zona se podía crear sin tope por incendio. Ahora el tope es obligatorio.
 
-Tests: 32 del contrato y 63 del oráculo.
+Tests: 32 del contrato y 65 del oráculo.
 
-Lo que sigue en este documento es la historia de la primera versión del contrato, escrita en Solidity.
+Lo que sigue en este documento es la historia de la primera versión del contrato, escrita en Solidity ([`avalanche/`](../../avalanche/README.md)).
 
 El contrato pasó por varias rondas de revisión antes de la entrega, propias y con herramientas de análisis externas. Cada hallazgo corregido quedó cubierto por un test que corre en cada cambio.
 
@@ -40,6 +40,29 @@ Cada fila es un hallazgo de una revisión, su arreglo y el test que lo comprueba
 | Un token que cobra al transferir descuadraba el saldo | Se acredita lo que llegó de verdad | "con un token que cobra al transferir, la zona acredita lo que llegó de verdad" |
 | Se podían hacer donaciones vacías | El mínimo es mayor que cero | "el mínimo de donación no puede ser 0 (evita aportes vacíos o que son solo comisión)" |
 | El reporte no estaba atado al polígono de la zona | El polígono va dentro de la firma | "un reporte contado con otro polígono revierte" |
+
+## Revisión de diciembre de 2026 (Stellar)
+
+Cada fila es un hallazgo de la revisión, su arreglo y la prueba que lo comprueba. Las del oráculo están en `relayer/test/` y las del contrato en `stellar/contracts/brasa-fund/src/test.rs`.
+
+| Hallazgo | Arreglo | Prueba |
+|---|---|---|
+| El mismo incendio podía cobrar de nuevo con una detección suelta en otra parte de la provincia | La hora del dato es la última vez que cada satélite vio ese incendio | "la hora del dato es la última vez que cada satélite vio el incendio…" |
+| El envío podía quedar esperando para siempre | Corta a los 150 segundos y muestra el hash | "la espera de una transacción termina…" |
+| Una firma falsa con hora enorme tapaba a las reales en el buzón | Las firmas se comprueban antes de elegir la más nueva | "buzón: una firma falsa con hora enorme no tapa a la firma real" |
+| Un archivo de firma podía mostrar algo distinto de lo firmado | Se rechaza el reporte mal escrito | "una firma con el reporte mal escrito se rechaza…" |
+| Una opción mal escrita se ignoraba y el comando enviaba igual | El comando se frena | A mano: `reportar --simluar` sale con código 2 |
+| `verificar-hash` daba por buena una transacción fallida o de otro contrato | Sale con error | A mano, con una copia guardada |
+| La página dibujaba un dato del archivo de focos sin revisarlo | Se valida cada elemento y el nivel solo puede ser 1, 2 o 3 | Compilación con tipos |
+| Con más de 31 destinatarios el pago entero fallaba | Hasta 15 cuarteles asignados y 10 entidades de asistencia | `un_pago_con_todos_los_destinatarios_que_admite_la_zona_entra` |
+| Una zona podía crearse sin espera entre pagos o con un mínimo de focos imposible | Espera de 2 días como piso; mínimo de focos acotado | `crea_zona_una_sola_vez_y_valida` |
+| Una billetera podía tener varias credenciales y cobrar varias veces | Una billetera, una credencial por zona | `credenciales_alta_tope_y_baja` |
+| Si la tesorería no podía recibir, ninguna donación entraba | El donante paga el total y la comisión que no puede salir se queda en la zona | `si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision`, `un_donante_sin_saldo_para_la_comision_no_dona` |
+| Un incendio grande ya apagado tapaba a uno activo y frenaba su pago | Solo cuenta un incendio que los dos satélites vieron en las últimas 24 horas | "un incendio grande ya apagado no tapa a uno activo más chico" |
+
+Los arreglos del contrato valen para el próximo despliegue. El contrato que hoy está en la red de prueba no se puede cambiar.
+
+Quedan abiertos y dependen de decisiones del equipo: quién tiene la clave de la federación y con cuántas firmas, qué hacer cuando la zona tiene poco saldo en el momento del pago, cómo reintentar la parte de un cuartel que no pudo recibir, y un identificador de incendio dentro del reporte.
 
 ## Qué sumó el contrato v3
 

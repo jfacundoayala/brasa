@@ -5,7 +5,7 @@
 //   cd avalanche && node --env-file=../.env.local scripts/asignar.mjs --borrar
 //   cd avalanche && node scripts/asignar.mjs --ver            (solo lee, no necesita claves)
 //
-// Usa FEDERATION_PRIVATE_KEY (nunca se imprime). Lee el contrato de web/public/deployment.fuji-v3.json
+// Usa FEDERATION_PRIVATE_KEY (nunca se imprime). Lee el contrato de avalanche/despliegues/deployment.fuji-v3.json
 // (o de DEPLOYMENT_FILE). El máximo del contrato es 30 días.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { Contract, JsonRpcProvider, Wallet, encodeBytes32String, decodeBytes32String } from "ethers";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
-const archivo = process.env.DEPLOYMENT_FILE ?? resolve(aqui, "..", "..", "web", "public", "deployment.fuji-v3.json");
+const archivo = process.env.DEPLOYMENT_FILE ?? resolve(aqui, "..", "despliegues", "deployment.fuji-v3.json");
 const dep = JSON.parse(readFileSync(archivo, "utf8"));
 if (dep.version !== 3) throw new Error(`${archivo} no es del contrato v3 (dice v${dep.version ?? 1}).`);
 

@@ -1,10 +1,14 @@
 #!/bin/sh
 # Frena el commit si aparece una clave privada o un archivo .env.
 # Activar una vez:  git config core.hooksPath .githooks
-if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' >/dev/null; then
-  echo "BLOQUEADO: estás por commitear un archivo .env. Sacalo con: git reset <archivo>"; exit 1
+if git diff --cached --name-only | grep -E '(^|/)(\.env($|\.)|\.envrc$|[^/]*\.env$)' | grep -v '\.env\.example$' >/dev/null; then
+  echo "BLOQUEADO: estás por commitear un archivo de entorno (.env, .envrc o algo.env). Sacalo con: git reset <archivo>"; exit 1
 fi
-if git diff --cached -U0 | grep -E '^\+' | grep -E '(PRIVATE_KEY[A-Z0-9_]* *[=:] *"?(0x)?[0-9a-fA-F]{64}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' >/dev/null; then
+if git diff --cached -U0 | grep -E '^\+' | grep -E '([Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy][A-Za-z0-9_]* *[=:] *["']?(0x)?[0-9a-fA-F]{64}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' >/dev/null; then
   echo "BLOQUEADO: parece haber una clave privada en lo que vas a commitear. Revisá con: git diff --cached"; exit 1
+fi
+# Clave secreta de Stellar: una S y 55 caracteres más, en mayúsculas y números del 2 al 7.
+if git diff --cached -U0 | grep -E '^\+' | grep -E '(^|[^A-Z2-7])S[A-Z2-7]{55}([^A-Z2-7]|$)' >/dev/null; then
+  echo "BLOQUEADO: parece haber una clave secreta de Stellar en lo que vas a commitear. Revisá con: git diff --cached"; exit 1
 fi
 exit 0

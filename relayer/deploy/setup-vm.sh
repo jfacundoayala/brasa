@@ -6,7 +6,6 @@
 set -euo pipefail
 
 REPO="$HOME/brasa"
-FUND="0x014fFD4e42580Cb0a0C2336BaF24A2bfCA174764"
 
 echo "== 1. Paquetes del sistema"
 sudo apt-get update -y
@@ -22,14 +21,13 @@ echo "== 2. Dependencias"
 cd "$REPO/relayer" && npm ci
 cd "$REPO/web" && npm ci
 
-echo "== 3. deployment.json (no se sube a git)"
-cat > "$REPO/web/public/deployment.json" <<EOF
-{"network":"fuji","chainId":43113,"rpc":"https://api.avax-test.network/ext/bc/C/rpc","explorer":"https://explorer-test.avax.network/c-chain","fund":"$FUND","usdc":"0x5425890298aed601595a70AB815c96711a31Bc65","zoneId":"0x73616c7461000000000000000000000000000000000000000000000000000000","zoneName":"Salta","feeBps":500}
-EOF
+echo "== 3. Contrato: el de web/public/deployment.stellar.json (viene en el repo)"
+# Un deployment.json viejo, de la versión de Avalanche, haría que la web en modo desarrollo apunte a otro contrato.
+rm -f "$REPO/web/public/deployment.json"
 
 echo "== 4. Datos de NASA"
 touch "$HOME/relayer.env" && chmod 600 "$HOME/relayer.env"
-if grep -q PRIVATE_KEY "$HOME/relayer.env"; then
+if grep -qE 'SECRET|PRIVATE_KEY' "$HOME/relayer.env"; then
   echo "ERROR: ~/relayer.env tiene claves de oráculo. Sacalas: en la VM solo va MAP_KEY." >&2
   exit 1
 fi

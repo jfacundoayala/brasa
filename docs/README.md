@@ -15,7 +15,7 @@ Todo lo que hace falta para entender brasa, comprobarlo y ver hacia dónde va.
 | Entender el contrato vigente | [`../stellar/README.md`](../stellar/README.md) |
 | Encontrar una dirección o una transacción | [`tecnico/DIRECCIONES.md`](tecnico/DIRECCIONES.md) |
 | Comprobar que un pago usó datos reales de la NASA | [`tecnico/VERIFICAR-HUELLA.md`](tecnico/VERIFICAR-HUELLA.md) |
-| Correrlo | [`../README.md`](../README.md#correr). La primera versión: [`tecnico/CORRER-EN-LOCAL.md`](tecnico/CORRER-EN-LOCAL.md) |
+| Correrlo, reportar un incendio o desplegar otro contrato | [`tecnico/CORRER-EN-LOCAL.md`](tecnico/CORRER-EN-LOCAL.md). La primera versión: [`../avalanche/README.md`](../avalanche/README.md) |
 | Saber por qué brasa no es un PSAV y de quién es el dinero | [`legal/POSICION-PSAV-Y-FONDOS.md`](legal/POSICION-PSAV-Y-FONDOS.md) |
 | Ver las medidas de seguridad y las revisiones del contrato | [`../SECURITY.md`](../SECURITY.md) y [`seguridad/`](seguridad/LEEME.md) |
 | Ver qué frena cada ataque | [`seguridad/MODELO-DE-AMENAZAS.md`](seguridad/MODELO-DE-AMENAZAS.md) |
@@ -28,7 +28,7 @@ Todo lo que hace falta para entender brasa, comprobarlo y ver hacia dónde va.
 | [`presentacion/`](presentacion/LEEME.md) | El deck y el resumen en una página |
 | [`identidad/`](identidad/IDENTIDAD.md) | El logo y los colores |
 | [`producto/`](producto/) | La entrevista de validación, la fórmula, los datos de Salta y el roadmap |
-| [`tecnico/`](tecnico/) | Direcciones, verificación de la huella, cómo correr el oráculo en un servidor y la primera versión del contrato |
+| [`tecnico/`](tecnico/) | Direcciones, cómo correr y operar cada parte, verificación de la huella, cómo alojar la web en un servidor y la primera versión del contrato |
 | [`legal/`](legal/LEEME.md) | Por qué brasa no es un PSAV, de quién es el dinero y el papel de la federación |
 | [`seguridad/`](seguridad/LEEME.md) | Revisiones del contrato: qué se corrigió y qué test lo comprueba |
 

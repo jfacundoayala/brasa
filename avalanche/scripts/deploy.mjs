@@ -3,8 +3,8 @@
 //   NETWORK=local  node scripts/deploy.mjs     -> nodo local (npx hardhat node), USDC de prueba y cuentas de la frase pública de Hardhat
 //   NETWORK=fuji   node scripts/deploy.mjs     -> Avalanche Fuji, USDC de Circle. Lee las claves de variables de entorno (ver .env.example en la raíz).
 //
-// Escribe web/public/deployment.json (lo leen la pantalla y el relayer) y, en Fuji, también deployment.fuji.json
-// (el que usa la web publicada). NUNCA escribe claves.
+// Escribe avalanche/despliegues/deployment.json y, en Fuji, también deployment.fuji.json
+// (el que usaba la web publicada mientras el fondo estuvo en Avalanche). NUNCA escribe claves.
 //
 // Roles separados en Fuji: el deployer solo despliega. La federación (da carnets y crea la zona) es otra wallet,
 // FEDERATION_PRIVATE_KEY (se crea con scripts/crear-federacion.mjs). Oráculos y tesorería son otras wallets más.
@@ -157,14 +157,13 @@ async function main() {
     minDonation: Number(MINIMO) / 1e6,
     costPerHa: 400,
   };
-  const destino = resolve(raiz, "web", "public", "deployment.json");
+  const destino = resolve(raiz, "avalanche", "despliegues", "deployment.json");
   mkdirSync(dirname(destino), { recursive: true });
   writeFileSync(destino, JSON.stringify(salida, null, 2) + "\n");
   console.log("Escrito:", destino);
   if (red === "fuji") {
-    // El v3 se escribe en un archivo aparte: la web publicada sigue en deployment.fuji.json (v2) hasta que
-    // el v3 tenga su liberación en vivo. Pasar la web al v3 es copiar este archivo sobre deployment.fuji.json.
-    const publico = resolve(raiz, "web", "public", "deployment.fuji-v3.json");
+    // El v3 se escribe en un archivo aparte de deployment.fuji.json (v2).
+    const publico = resolve(raiz, "avalanche", "despliegues", "deployment.fuji-v3.json");
     writeFileSync(publico, JSON.stringify(salida, null, 2) + "\n");
     console.log("Escrito:", publico);
   }

@@ -1,13 +1,13 @@
 // Dona USDC de prueba a la zona de Salta en Fuji, con una wallet descartable.
 //   DONOR_PRIVATE_KEY=0x... node scripts/donar.mjs [monto_usdc] [cubrir]
-// Lee el contrato y la zona de web/public/deployment.json. Necesita AVAX de prueba para el gas.
+// Lee el contrato y la zona de avalanche/despliegues/deployment.json. Necesita AVAX de prueba para el gas.
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JsonRpcProvider, Wallet, Contract, parseUnits, formatUnits } from "ethers";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
-const dep = JSON.parse(readFileSync(resolve(aqui, "..", "..", "web", "public", "deployment.json"), "utf8"));
+const dep = JSON.parse(readFileSync(resolve(aqui, "..", "despliegues", "deployment.json"), "utf8"));
 const monto = parseUnits(process.argv[2] ?? "20", 6);
 const cubrir = (process.argv[3] ?? "false") === "true";
 if (!process.env.DONOR_PRIVATE_KEY) throw new Error("Falta DONOR_PRIVATE_KEY en el entorno.");

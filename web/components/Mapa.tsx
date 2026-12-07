@@ -180,6 +180,8 @@ export default function Mapa({ focos, seleccionado, onFoco, onIncendio, onZona, 
 
       // Incendios: la llama del logo, tantas como el nivel (1 leve, 2 medio, 3 grave). Brillan y titilan.
       (focos.incendios ?? []).forEach((x, i) => {
+        // `nivel` viene de un archivo que se baja de la red y termina en innerHTML: acá solo puede ser 1, 2 o 3.
+        if (x.nivel !== 1 && x.nivel !== 2 && x.nivel !== 3) return;
         const alto = 20 + x.nivel * 3;
         const color = NIVEL_COLOR[x.nivel];
         const nodo = document.createElement("button");
