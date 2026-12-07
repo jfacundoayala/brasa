@@ -24,6 +24,10 @@ const HOUR: u64 = 3600;
 const DAY: u64 = 24 * HOUR;
 pub const MAX_REPORT_AGE: u64 = 6 * HOUR;
 pub const MAX_REPORT_SPREAD: u64 = 3 * HOUR;
+/// Diferencia máxima entre el dato de un satélite y el del otro. NOAA-21 pasa unos 50 minutos antes que
+/// NOAA-20 por el mismo lugar: con esto los dos reportes tienen que ser de la misma pasada, y no se junta
+/// lo que un satélite vio hoy con lo que el otro vio ayer.
+pub const MAX_DATA_SPREAD: u64 = 3 * HOUR;
 /// El dato de NASA más nuevo que usa un reporte no puede tener más de 24 h.
 pub const MAX_DATA_AGE: u64 = 24 * HOUR;
 pub const MAX_RECIPIENTS_PER_GROUP: u32 = 25;
@@ -45,11 +49,21 @@ pub const MAX_COST_PER_HA: i128 = 1_000_000 * 10_000_000;
 pub const MAX_ASSIGNMENT: u64 = 30 * DAY;
 /// Tope para las dos demoras públicas (credenciales y rotación de oráculos).
 pub const MAX_DELAY: u64 = 30 * DAY;
-/// Piso de las dos demoras: sin él, una demora de cero dejaría la regla pública sin efecto.
-pub const MIN_DELAY: u64 = HOUR;
+/// Piso de las dos demoras. Con una hora, quien robara la clave de la federación podía acreditar una
+/// billetera propia o cambiar los dos oráculos en una tarde. Dos días dan tiempo a que alguien vea el
+/// evento público y la federación lo cancele o dé de baja la credencial.
+pub const MIN_DELAY: u64 = 2 * DAY;
 /// Techo del tope por evento de una zona: 1.000.000 USDC (7 decimales). Supuesto del equipo.
 pub const MAX_PER_EVENT: i128 = 1_000_000 * 10_000_000;
-/// Plazo para aceptar un traspaso de federación. Pasado ese plazo hay que proponerlo de nuevo.
+/// Espera entre proponer un traspaso de federación y que se pueda aceptar. Mientras corre, la
+/// federación actual puede cancelarlo: una clave robada no se queda con el rol en el acto.
+pub const FEDERATION_TRANSFER_DELAY: u64 = 7 * DAY;
+/// Piso del pago, en puntos básicos de lo que corresponde pagar (el menor entre la meta y el tope por
+/// evento). Si la zona no llega a cubrir el 10 %, no se paga y no se gasta la espera: así nadie puede
+/// gastarla con una donación mínima justo antes de que entre una grande.
+pub const MIN_PAYOUT_BPS: i128 = 1000;
+/// Plazo para aceptar un traspaso de federación una vez cumplida la espera. Pasado ese plazo hay
+/// que proponerlo de nuevo.
 pub const FEDERATION_TRANSFER_WINDOW: u64 = 7 * DAY;
 /// Una propuesta de clave de oráculo vence si no se aplica en este plazo.
 pub const ORACLE_PROPOSAL_WINDOW: u64 = 7 * DAY;
@@ -70,6 +84,12 @@ pub enum DataKey {
     PendingOracle(u32),
     LastOracleChange,
     EventCount,
+    /// Lo que el contrato tiene anotado: los saldos de todas las zonas más lo que quedó a cobrar.
+    Held,
+    /// Cuenta que solo puede frenar: cancela propuestas y da de baja credenciales. No mueve nada.
+    Guardian,
+    /// Lo que un destinatario tiene a cobrar porque un pago no le pudo llegar.
+    Owed(BytesN<32>),
     Zone(BytesN<32>),
     Recipient(BytesN<32>),
     Stations(BytesN<32>),
@@ -120,6 +140,8 @@ pub struct Zone {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PendingFederation {
     pub account: Address,
+    /// Desde cuándo se puede aceptar el traspaso.
+    pub active_from: u64,
     /// Hasta cuándo se puede aceptar el traspaso.
     pub valid_until: u64,
 }
@@ -169,6 +191,9 @@ pub struct FireReport {
     pub data_time: u64,
     /// SHA-256 de los datos crudos usados.
     pub data_hash: BytesN<32>,
+    /// Identificador del incendio que se reporta. Cada oráculo lo calcula por su cuenta con la misma
+    /// regla pública; si los dos no llegan al mismo, no están hablando del mismo incendio.
+    pub incident_id: BytesN<32>,
 }
 
 #[contracttype]
@@ -217,6 +242,12 @@ pub enum Error {
     ProposalExpired = 17,
     RotationInProgress = 18,
     NotInitialized = 19,
+    /// La zona no tiene saldo: no hay nada para liberar.
+    NothingToRelease = 20,
+    /// El contrato no tiene USDC sin anotar.
+    NoSurplus = 21,
+    /// El saldo de la zona no llega al piso del pago.
+    BelowMinPayout = 22,
 }
 
 // ------------------------------------------------------------------ eventos
@@ -349,6 +380,21 @@ pub struct PayoutFailed {
     pub amount: i128,
 }
 
+/// Un destinatario cobró lo que había quedado a su nombre.
+#[contractevent]
+pub struct Claimed {
+    #[topic]
+    pub recipient_id: BytesN<32>,
+    pub wallet: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct GuardianChanged {
+    pub previous: Address,
+    pub current: Address,
+}
+
 // ------------------------------------------------------------------ guardado
 fn bump_instance(env: &Env) {
     env.storage().instance().extend_ttl(BUMP_THRESHOLD, BUMP_TO);
@@ -394,6 +440,66 @@ fn save_zone(env: &Env, id: &BytesN<32>, zone: &Zone) {
     let key = DataKey::Zone(id.clone());
     env.storage().persistent().set(&key, zone);
     bump(env, &key);
+}
+
+fn held(env: &Env) -> i128 {
+    env.storage().instance().get(&DataKey::Held).unwrap_or(0)
+}
+
+/// Suma (o resta, con un valor negativo) a lo que el contrato tiene anotado entre todas las zonas.
+fn add_held(env: &Env, delta: i128) {
+    env.storage().instance().set(&DataKey::Held, &(held(env) + delta));
+}
+
+fn owed(env: &Env, id: &BytesN<32>) -> i128 {
+    let key = DataKey::Owed(id.clone());
+    match env.storage().persistent().get(&key) {
+        Some(v) => {
+            bump(env, &key);
+            v
+        }
+        None => 0,
+    }
+}
+
+fn set_owed(env: &Env, id: &BytesN<32>, amount: i128) {
+    let key = DataKey::Owed(id.clone());
+    if amount == 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &amount);
+        bump(env, &key);
+    }
+}
+
+fn guardian(env: &Env) -> Address {
+    match env.storage().instance().get(&DataKey::Guardian) {
+        Some(g) => g,
+        None => panic_with_error!(env, Error::NotInitialized),
+    }
+}
+
+/// Da de baja una credencial. Lo que tenía a cobrar vuelve al saldo de su zona.
+fn revoke(env: &Env, id: &BytesN<32>) -> Result<(), Error> {
+    let mut r = load_recipient(env, id)?;
+    r.active = false;
+    save_recipient(env, id, &r);
+    // Libera el lugar en la lista para que las bajas no llenen el tope.
+    let key = group_key(r.kind, &r.zone_id);
+    let mut list = load_list(env, &key);
+    if let Some(i) = list.first_index_of(id) {
+        list.remove(i);
+        save_list(env, &key, &list);
+    }
+    let pending = owed(env, id);
+    if pending > 0 {
+        let mut zone = load_zone(env, &r.zone_id)?;
+        zone.balance += pending;
+        save_zone(env, &r.zone_id, &zone);
+        set_owed(env, id, 0);
+    }
+    RecipientRevoked { id: id.clone(), zone_id: r.zone_id }.publish(env);
+    Ok(())
 }
 
 fn load_recipient(env: &Env, id: &BytesN<32>) -> Result<Recipient, Error> {
@@ -485,14 +591,17 @@ fn active_of(env: &Env, list: &Vec<BytesN<32>>) -> Vec<(BytesN<32>, Address)> {
     out
 }
 
-/// Cobra la comisión de una donación directa. El donante la paga sí o sí: si no le alcanza, la
-/// donación entera falla.
-fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, fee: i128) {
+/// Cobra la comisión de una donación directa y devuelve lo que salió. Quien llama ya comprobó que el
+/// donante tiene el total: si la tesorería no puede recibir, la donación llega igual, sin comisión.
+fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, fee: i128) -> i128 {
     if fee == 0 {
-        return;
+        return 0;
     }
-    token.transfer(donor, &cfg.treasury, &fee);
+    if !matches!(token.try_transfer(donor, &cfg.treasury, &fee), Ok(Ok(()))) {
+        return 0;
+    }
     FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
+    fee
 }
 
 /// Pasa a la tesorería la comisión que el donante ya dejó en el contrato y devuelve lo que salió.
@@ -534,7 +643,9 @@ fn pay(
         if matches!(token.try_transfer(&me, &wallet, &part), Ok(Ok(()))) {
             Released { zone_id: zone_id.clone(), event_id, recipient_id: id, wallet, amount: part }.publish(env);
         } else {
+            // No se pierde: queda a nombre del destinatario, que lo cobra con `claim` cuando pueda recibir.
             failed += part;
+            set_owed(env, &id, owed(env, &id) + part);
             PayoutFailed { zone_id: zone_id.clone(), event_id, recipient_id: id, amount: part }.publish(env);
         }
     }
@@ -590,8 +701,10 @@ impl BrasaFund {
         oracle1: Address,
         recipient_delay: u64,
         oracle_delay: u64,
+        guardian: Address,
     ) {
         if oracle0 == oracle1
+            || guardian == federation
             || fee_bps > MAX_FEE_BPS
             || min_donation <= 0
             || !(MIN_DELAY..=MAX_DELAY).contains(&recipient_delay)
@@ -605,6 +718,7 @@ impl BrasaFund {
             &Config { usdc, treasury, fee_bps, min_donation, recipient_delay, oracle_delay },
         );
         store.set(&DataKey::Federation, &federation);
+        store.set(&DataKey::Guardian, &guardian);
         store.set(&DataKey::Oracle(0), &oracle0);
         store.set(&DataKey::Oracle(1), &oracle1);
         store.set(&DataKey::EventCount, &0u64);
@@ -613,17 +727,22 @@ impl BrasaFund {
 
     // -------------------------------------------------------------- roles
     /// Primer paso del traspaso: la federación actual nombra a la nueva. Con `None` se cancela.
+    /// La nueva puede aceptar recién pasada la espera, y hasta entonces la actual puede cancelar.
     pub fn transfer_federation(env: Env, next: Option<Address>) {
         require_federation(&env);
         bump_instance(&env);
         match &next {
-            Some(n) => env.storage().instance().set(
-                &DataKey::PendingFederation,
-                &PendingFederation {
-                    account: n.clone(),
-                    valid_until: env.ledger().timestamp() + FEDERATION_TRANSFER_WINDOW,
-                },
-            ),
+            Some(n) => {
+                let active_from = env.ledger().timestamp() + FEDERATION_TRANSFER_DELAY;
+                env.storage().instance().set(
+                    &DataKey::PendingFederation,
+                    &PendingFederation {
+                        account: n.clone(),
+                        active_from,
+                        valid_until: active_from + FEDERATION_TRANSFER_WINDOW,
+                    },
+                )
+            }
             None => env.storage().instance().remove(&DataKey::PendingFederation),
         }
         FederationTransferStarted { current: federation(&env), pending: next }.publish(&env);
@@ -634,11 +753,18 @@ impl BrasaFund {
         let store = env.storage().instance();
         let pending: PendingFederation =
             store.get(&DataKey::PendingFederation).ok_or(Error::NothingPending)?;
+        if env.ledger().timestamp() < pending.active_from {
+            return Err(Error::NotYetActive);
+        }
         // Un traspaso que nadie aceptó a tiempo vence: no se acepta de sorpresa meses después.
         if env.ledger().timestamp() > pending.valid_until {
             return Err(Error::ProposalExpired);
         }
         let next = pending.account;
+        // Federación y guardián nunca son la misma cuenta: el que frena no puede ser el que manda.
+        if next == guardian(&env) {
+            return Err(Error::BadConfig);
+        }
         next.require_auth();
         bump_instance(&env);
         let previous = federation(&env);
@@ -861,18 +987,79 @@ impl BrasaFund {
     pub fn revoke_recipient(env: Env, id: BytesN<32>) -> Result<(), Error> {
         require_federation(&env);
         bump_instance(&env);
-        let mut r = load_recipient(&env, &id)?;
-        r.active = false;
-        save_recipient(&env, &id, &r);
-        // Libera el lugar en la lista para que las bajas no llenen el tope.
-        let key = group_key(r.kind, &r.zone_id);
-        let mut list = load_list(&env, &key);
-        if let Some(i) = list.first_index_of(&id) {
-            list.remove(i);
-            save_list(&env, &key, &list);
+        revoke(&env, &id)
+    }
+
+    // -------------------------------------------------------------- guardián
+    // El guardián solo frena. No propone, no acredita, no asigna y no mueve dinero: lo peor que
+    // puede hacer es demorar un pago, y la federación lo deshace acreditando de nuevo.
+
+    /// Cancela la propuesta de clave de un oráculo.
+    pub fn veto_oracle(env: Env, sensor: u32) -> Result<(), Error> {
+        guardian(&env).require_auth();
+        bump_instance(&env);
+        if sensor > 1 || pending_oracle(&env, sensor).is_none() {
+            return Err(Error::NothingPending);
         }
-        RecipientRevoked { id, zone_id: r.zone_id }.publish(&env);
+        env.storage().instance().remove(&DataKey::PendingOracle(sensor));
+        OracleProposalCancelled { sensor }.publish(&env);
         Ok(())
+    }
+
+    /// Cancela un traspaso de federación que todavía no se aceptó.
+    pub fn veto_federation(env: Env) -> Result<(), Error> {
+        guardian(&env).require_auth();
+        bump_instance(&env);
+        if !env.storage().instance().has(&DataKey::PendingFederation) {
+            return Err(Error::NothingPending);
+        }
+        env.storage().instance().remove(&DataKey::PendingFederation);
+        FederationTransferStarted { current: federation(&env), pending: None }.publish(&env);
+        Ok(())
+    }
+
+    /// Da de baja una credencial. Lo que tenía a cobrar vuelve al saldo de su zona.
+    pub fn veto_recipient(env: Env, id: BytesN<32>) -> Result<(), Error> {
+        guardian(&env).require_auth();
+        bump_instance(&env);
+        revoke(&env, &id)
+    }
+
+    /// El guardián pasa su rol a otra cuenta. La federación no puede cambiarlo.
+    pub fn transfer_guardian(env: Env, next: Address) -> Result<(), Error> {
+        let previous = guardian(&env);
+        previous.require_auth();
+        bump_instance(&env);
+        if next == federation(&env) {
+            return Err(Error::BadConfig);
+        }
+        env.storage().instance().set(&DataKey::Guardian, &next);
+        GuardianChanged { previous, current: next }.publish(&env);
+        Ok(())
+    }
+
+    /// Cobra lo que quedó a nombre de un destinatario porque un pago no le pudo llegar. Lo puede
+    /// llamar cualquiera: el dinero va siempre a la billetera acreditada, y solo lo que el contrato
+    /// ya le había asignado.
+    pub fn claim(env: Env, recipient_id: BytesN<32>) -> Result<i128, Error> {
+        bump_instance(&env);
+        let r = load_recipient(&env, &recipient_id)?;
+        if !r.active {
+            return Err(Error::RecipientInactive);
+        }
+        let amount = owed(&env, &recipient_id);
+        if amount <= 0 {
+            return Err(Error::NothingToRelease);
+        }
+        set_owed(&env, &recipient_id, 0);
+        add_held(&env, -amount);
+        let mut zone = load_zone(&env, &r.zone_id)?;
+        zone.total_released += amount;
+        save_zone(&env, &r.zone_id, &zone);
+        let token = TokenClient::new(&env, &config(&env).usdc);
+        token.transfer(&env.current_contract_address(), &r.wallet, &amount);
+        Claimed { recipient_id, wallet: r.wallet, amount }.publish(&env);
+        Ok(amount)
     }
 
     // -------------------------------------------------------------- donar
@@ -911,8 +1098,28 @@ impl BrasaFund {
         zone.balance += received;
         zone.total_donated += received;
         save_zone(&env, &zone_id, &zone);
+        add_held(&env, received);
         Donated { target_id: zone_id, donor, net: received, fee, direct: false }.publish(&env);
         Ok(())
+    }
+
+    /// Anota en una zona el USDC que el contrato tiene y ninguna zona tiene anotado: el que alguien
+    /// mandó directo al contrato en vez de donarlo. Lo puede llamar cualquiera. No saca nada del
+    /// contrato: solo hace que ese dinero se pueda liberar con la regla de siempre.
+    pub fn sync_surplus(env: Env, zone_id: BytesN<32>) -> Result<i128, Error> {
+        bump_instance(&env);
+        let mut zone = load_zone(&env, &zone_id)?;
+        let me = env.current_contract_address();
+        let surplus = TokenClient::new(&env, &config(&env).usdc).balance(&me) - held(&env);
+        if surplus <= 0 {
+            return Err(Error::NoSurplus);
+        }
+        zone.balance += surplus;
+        zone.total_donated += surplus;
+        save_zone(&env, &zone_id, &zone);
+        add_held(&env, surplus);
+        Donated { target_id: zone_id, donor: me, net: surplus, fee: 0, direct: false }.publish(&env);
+        Ok(surplus)
     }
 
     /// Dona directo a un cuartel o entidad con credencial. El dinero no pasa por el contrato.
@@ -938,9 +1145,14 @@ impl BrasaFund {
             return Err(Error::BelowMinDonation);
         }
         let token = TokenClient::new(&env, &cfg.usdc);
+        // El donante tiene que tener el total. Así, si después la comisión no puede salir, la causa
+        // es la tesorería (por ejemplo, perdió la línea de confianza) y no un donante que la esquiva.
+        if token.balance(&donor) < split.total {
+            return Err(Error::BelowMinDonation);
+        }
         token.transfer(&donor, &r.wallet, &split.net);
-        take_fee(&env, &cfg, &token, &donor, split.fee);
-        Donated { target_id: recipient_id, donor, net: split.net, fee: split.fee, direct: true }.publish(&env);
+        let fee = take_fee(&env, &cfg, &token, &donor, split.fee);
+        Donated { target_id: recipient_id, donor, net: split.net, fee, direct: true }.publish(&env);
         Ok(())
     }
 
@@ -956,7 +1168,12 @@ impl BrasaFund {
     /// destinatarios con credencial. Cualquiera puede enviarlo: lo que vale son las dos firmas.
     pub fn report_fire(env: Env, a: FireReport, b: FireReport) -> Result<u64, Error> {
         bump_instance(&env);
-        if a.zone_id != b.zone_id || a.sensor == b.sensor || a.sensor > 1 || b.sensor > 1 {
+        if a.zone_id != b.zone_id
+            || a.incident_id != b.incident_id
+            || a.sensor == b.sensor
+            || a.sensor > 1
+            || b.sensor > 1
+        {
             return Err(Error::BadReports);
         }
         let mut zone = load_zone(&env, &a.zone_id)?;
@@ -989,6 +1206,10 @@ impl BrasaFund {
         if a.observed_at.abs_diff(b.observed_at) > MAX_REPORT_SPREAD {
             return Err(Error::ReportsTooFarApart);
         }
+        // Los dos datos tienen que ser de la misma pasada.
+        if a.data_time.abs_diff(b.data_time) > MAX_DATA_SPREAD {
+            return Err(Error::ReportsTooFarApart);
+        }
 
         // Los dos sensores tienen que ver fuego suficiente. La meta usa el menor (el más prudente).
         if a.hotspots < zone.min_hotspots || b.hotspots < zone.min_hotspots {
@@ -1015,24 +1236,29 @@ impl BrasaFund {
         let hotspots = a.hotspots.min(b.hotspots);
         let t = target_of(&zone, hotspots);
         let amount = zone.balance.min(t.target).min(zone.max_per_event);
+        // Sin saldo no hay nada que liberar: se rechaza entero, sin evento y sin gastar las firmas,
+        // que siguen sirviendo si entra una donación antes de que venzan.
+        if amount <= 0 {
+            return Err(Error::NothingToRelease);
+        }
+        if amount * 10_000 < t.target.min(zone.max_per_event) * MIN_PAYOUT_BPS {
+            return Err(Error::BelowMinPayout);
+        }
 
         let event_id: u64 = env.storage().instance().get(&DataKey::EventCount).unwrap_or(0) + 1;
         env.storage().instance().set(&DataKey::EventCount, &event_id);
 
-        let mut failed = 0;
-        if amount > 0 {
-            let token = TokenClient::new(&env, &config(&env).usdc);
-            failed = distribute(&env, &token, &a.zone_id, &zone, event_id, amount)?;
-            zone.balance -= amount - failed; // lo que no se pudo pagar queda en el fondo
-            zone.total_released += amount - failed;
-            // Si no se pagó nada, ni la espera ni el dato se gastan.
-            if failed < amount {
-                zone.last_release = now;
-                zone.last_data_time0 = r0.data_time;
-                zone.last_data_time1 = r1.data_time;
-            }
-            save_zone(&env, &a.zone_id, &zone);
-        }
+        let token = TokenClient::new(&env, &config(&env).usdc);
+        let failed = distribute(&env, &token, &a.zone_id, &zone, event_id, amount)?;
+        // Lo que no pudo llegar sale igual del saldo de la zona: queda a nombre de cada destinatario
+        // y sigue dentro del contrato hasta que lo cobre.
+        zone.balance -= amount;
+        zone.total_released += amount - failed;
+        add_held(&env, failed - amount);
+        zone.last_release = now;
+        zone.last_data_time0 = r0.data_time;
+        zone.last_data_time1 = r1.data_time;
+        save_zone(&env, &a.zone_id, &zone);
 
         FireEvent {
             zone_id: a.zone_id.clone(),
@@ -1072,6 +1298,21 @@ impl BrasaFund {
 
     pub fn pending_oracle(env: Env, sensor: u32) -> Option<PendingOracle> {
         pending_oracle(&env, sensor)
+    }
+
+    /// Lo que el contrato tiene anotado: los saldos de las zonas más lo que quedó a cobrar. Si tiene
+    /// más USDC que esto, la diferencia se puede anotar en una zona con `sync_surplus`.
+    pub fn held(env: Env) -> i128 {
+        held(&env)
+    }
+
+    pub fn guardian(env: Env) -> Address {
+        guardian(&env)
+    }
+
+    /// Lo que un destinatario tiene a cobrar con `claim`.
+    pub fn owed(env: Env, recipient_id: BytesN<32>) -> i128 {
+        owed(&env, &recipient_id)
     }
 
     pub fn event_count(env: Env) -> u64 {

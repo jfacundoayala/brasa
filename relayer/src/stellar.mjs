@@ -32,12 +32,15 @@ const ERRORES = {
   7: "BelowMinDonation", 8: "BadReports", 9: "StaleReport", 10: "ReportsTooFarApart", 11: "NotEnoughHotspots",
   12: "CooldownActive", 13: "NotYetActive", 14: "WrongPolygon", 15: "NoResponders", 16: "NothingPending",
   17: "ProposalExpired", 18: "RotationInProgress", 19: "NotInitialized",
+  20: "NothingToRelease", 21: "NoSurplus", 22: "BelowMinPayout",
 };
 const AYUDA = {
   NoResponders: "la federación todavía no asignó cuarteles a este incendio, o la asignación venció (set_responders)",
   CooldownActive: "todavía no pasó la espera entre pagos de la zona",
   StaleReport: "un reporte o su dato es demasiado viejo, o ese dato ya se usó en un pago",
-  ReportsTooFarApart: "los dos reportes tienen más de 3 h de diferencia",
+  ReportsTooFarApart: "los dos reportes, o los datos de los dos satélites, tienen más de 3 h de diferencia",
+  BelowMinPayout: "el saldo de la zona no llega al 10 % de lo que corresponde pagar: las firmas siguen sirviendo si entra una donación antes de que venzan",
+  NothingToRelease: "la zona no tiene saldo: las firmas siguen sirviendo si entra una donación antes de que venzan",
   NotEnoughHotspots: "el incendio no llega al mínimo de focos de la zona",
   WrongPolygon: "el polígono del reporte no es el de la zona",
   BadReports: "los reportes no son uno por satélite, o son de otra zona",
@@ -68,6 +71,8 @@ export function despliegue(d) {
     explorador: d.explorador ?? d.explorer ?? REDES[red].explorador,
     contrato,
     zona: { id: sinPrefijo(zonaId) },
+    // Desde la versión 4 del contrato, el reporte lleva el identificador del incendio.
+    version: Number(d.version ?? 3),
     federacion,
   };
 }
@@ -75,8 +80,10 @@ export function despliegue(d) {
 export const fraseDeRed = (dep) => REDES[dep.red].passphrase;
 
 /** El reporte como lo espera el contrato: un mapa con las claves en orden alfabético. */
-export function reporteScVal({ zoneId, polygonHash, sensor, hotspots, observedAt, dataTime, dataHash }) {
+export function reporteScVal({ zoneId, polygonHash, sensor, hotspots, observedAt, dataTime, dataHash, incidentId }) {
   const campos = {
+    // Solo los contratos desde la versión 4 conocen este campo: a uno anterior no se le manda.
+    ...(incidentId && { incident_id: bytes(incidentId) }),
     data_hash: bytes(dataHash),
     data_time: nativeToScVal(dataTime, { type: "u64" }),
     hotspots: nativeToScVal(hotspots, { type: "u32" }),
@@ -102,6 +109,7 @@ export function reporteDeScVal(val) {
     observedAt: Number(r.observed_at),
     dataTime: Number(r.data_time),
     dataHash: hex(r.data_hash),
+    ...(r.incident_id && { incidentId: hex(r.incident_id) }),
   };
 }
 
@@ -146,7 +154,8 @@ export function reporteCanonico(r) {
   const huella = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
   return (
     !!r && entero(r.sensor, 1) && entero(r.hotspots, MAX_FOCOS) && entero(r.observedAt, Number.MAX_SAFE_INTEGER) &&
-    entero(r.dataTime, Number.MAX_SAFE_INTEGER) && huella(r.zoneId) && huella(r.polygonHash) && huella(r.dataHash)
+    entero(r.dataTime, Number.MAX_SAFE_INTEGER) && huella(r.zoneId) && huella(r.polygonHash) && huella(r.dataHash) &&
+    (r.incidentId === undefined || huella(r.incidentId))
   );
 }
 
@@ -170,13 +179,13 @@ export async function autorizarReporte(dep, reporte, secreto, hasta) {
     invocation: invocacionDeReporte(dep, reporte),
     networkPassphrase: fraseDeRed(dep),
   });
-  const { zoneId, polygonHash, sensor, hotspots, observedAt, dataTime, dataHash } = reporte;
+  const { zoneId, polygonHash, sensor, hotspots, observedAt, dataTime, dataHash, incidentId } = reporte;
   return {
     formato: FORMATO_FIRMA,
     red: dep.red,
     contrato: dep.contrato,
     firmante: clave.publicKey(),
-    reporte: { zoneId: sinPrefijo(zoneId), polygonHash: sinPrefijo(polygonHash), sensor, hotspots, observedAt, dataTime, dataHash: sinPrefijo(dataHash) },
+    reporte: { zoneId: sinPrefijo(zoneId), polygonHash: sinPrefijo(polygonHash), sensor, hotspots, observedAt, dataTime, dataHash: sinPrefijo(dataHash), ...(incidentId && { incidentId: sinPrefijo(incidentId) }) },
     venceEnLedger: hasta,
     autorizacion: base64(entrada),
   };

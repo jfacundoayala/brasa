@@ -25,7 +25,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BBOX, POLIGONO_SALTA, SENSORES, SENSOR_EXTRA, bajarFirmsTexto, bajarFirmsPublicoTexto, parseCsv, cargarCsvLocal, nivelConfianza, resumir, cruzarSensores, huellaPoligono } from "./firms.mjs";
 import { agruparIncendios } from "./incendios.mjs";
-import { cargarMapas, contarPorCapas } from "./capas.mjs";
+import { cargarMapas, contarPorCapas, idIncendio } from "./capas.mjs";
 import { autorizarReporte, despliegue, enviarAutorizados, enviarReportes, fraseDeRed, ledgerDeVencimiento, leerFirma, leerOraculo, leerZona } from "./stellar.mjs";
 import { guardarDatosDelReporte, sello } from "./archivo.mjs";
 import { decodificarReportFire, verificarReportes } from "./verificar.mjs";
@@ -35,6 +35,7 @@ const raiz = resolve(aqui, "..", "..");
 
 const MAX_DATA_AGE = 24 * 3600; // igual que en el contrato
 const MAX_REPORT_SPREAD = 3 * 3600;
+const MAX_DATA_SPREAD = 3 * 3600; // igual que en el contrato: los dos datos tienen que ser de la misma pasada
 
 const args = process.argv.slice(2);
 const orden = args[0];
@@ -173,7 +174,8 @@ async function zonaConPoligono(dep) {
 /** El reporte de un sensor con los datos de esta corrida. */
 function armarReporte(dep, s, r, polygonHash, ahora) {
   // La hora del dato es la de la detección más nueva de este satélite DENTRO del incendio elegido (ver capas.mjs).
-  return { zoneId: dep.zona.id, polygonHash, sensor: s.id, hotspots: r.incendio, observedAt: ahora, dataTime: Math.min(r.horaIncendio, ahora), dataHash: r.dataHash, nombre: s.nombre, ultima: r.horaIncendio };
+  const incidentId = dep.version >= 4 && capas?.incendio ? idIncendio(dep.zona.id, capas.incendio.lat, capas.incendio.lon) : undefined;
+  return { zoneId: dep.zona.id, polygonHash, sensor: s.id, hotspots: r.incendio, observedAt: ahora, dataTime: Math.min(r.horaIncendio, ahora), dataHash: r.dataHash, ...(incidentId && { incidentId }), nombre: s.nombre, ultima: r.horaIncendio };
 }
 
 function chequearFrescura(r, ahora, verbo) {
@@ -255,6 +257,9 @@ async function enviar() {
   if (pares[0].f.reporte.sensor === pares[1].f.reporte.sensor) throw new Error("Las dos firmas son del mismo sensor: hacen falta sensores distintos.");
   if (Math.abs(pares[0].f.reporte.observedAt - pares[1].f.reporte.observedAt) > MAX_REPORT_SPREAD) {
     throw new Error("Las dos firmas tienen más de 3 h de diferencia: el contrato las rechazaría.");
+  }
+  if (Math.abs(pares[0].f.reporte.dataTime - pares[1].f.reporte.dataTime) > MAX_DATA_SPREAD) {
+    throw new Error("Los dos satélites vieron el incendio con más de 3 h de diferencia: no es la misma pasada y el contrato lo rechazaría. Hay que esperar una pasada en la que lo vean los dos.");
   }
   // El contrato exige que cada reporte lo autorice el oráculo de ese sensor: se comprueba antes de enviar.
   for (const { f } of pares) {

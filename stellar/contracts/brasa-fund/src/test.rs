@@ -11,7 +11,7 @@ use soroban_sdk::{
 
 const USDC: i128 = 10_000_000; // 7 decimales
 const T0: u64 = 1_800_000_000;
-const DELAY: u64 = 3600;
+const DELAY: u64 = MIN_DELAY;
 const COOLDOWN: u64 = MIN_COOLDOWN;
 
 fn id(env: &Env, n: u8) -> BytesN<32> {
@@ -26,6 +26,7 @@ struct Ctx {
     mint: StellarAssetClient<'static>,
     treasury: Address,
     federation: Address,
+    guardian: Address,
     oracle0: Address,
     oracle1: Address,
     donor: Address,
@@ -46,6 +47,7 @@ fn base(mock: bool) -> Ctx {
     let oracle0 = Address::generate(&env);
     let oracle1 = Address::generate(&env);
     let donor = Address::generate(&env);
+    let guardian = Address::generate(&env);
     let fund_id = env.register(
         BrasaFund,
         (
@@ -58,6 +60,7 @@ fn base(mock: bool) -> Ctx {
             oracle1.clone(),
             DELAY,
             DELAY,
+            guardian.clone(),
         ),
     );
     Ctx {
@@ -70,6 +73,7 @@ fn base(mock: bool) -> Ctx {
         fund_id,
         treasury,
         federation,
+        guardian,
         oracle0,
         oracle1,
         donor,
@@ -86,7 +90,7 @@ fn ready() -> (Ctx, Address, Address, Address) {
     c.fund.add_recipient(&id(&c.env, 12), &c.zone, &Kind::Station, &s2);
     c.fund.add_recipient(&id(&c.env, 21), &c.zone, &Kind::Assistance, &a1);
     c.env.ledger().set_timestamp(T0 + DELAY);
-    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11)]), &(T0 + 5 * DAY));
+    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11)]), &(T0 + DELAY + 15 * DAY));
     c.mint.mint(&c.donor, &(10_000 * USDC));
     c.fund.donate_to_zone(&c.donor, &c.zone, &(1_000 * USDC), &true);
     (c, s1, s2, a1)
@@ -102,6 +106,7 @@ fn report(c: &Ctx, sensor: u32, hotspots: u32) -> FireReport {
         observed_at: now,
         data_time: now - 60,
         data_hash: id(&c.env, 100 + sensor as u8),
+        incident_id: id(&c.env, 200),
     }
 }
 
@@ -124,7 +129,7 @@ fn no_acepta_comision_mayor_al_5_por_ciento() {
     let env = Env::default();
     let a = Address::generate(&env);
     let b = Address::generate(&env);
-    env.register(BrasaFund, (a.clone(), a.clone(), 501u32, USDC, a.clone(), a.clone(), b, DELAY, DELAY));
+    env.register(BrasaFund, (a.clone(), a.clone(), 501u32, USDC, a.clone(), a.clone(), b.clone(), DELAY, DELAY, b));
 }
 
 #[test]
@@ -132,7 +137,7 @@ fn no_acepta_comision_mayor_al_5_por_ciento() {
 fn no_acepta_dos_oraculos_iguales() {
     let env = Env::default();
     let a = Address::generate(&env);
-    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), a.clone(), DELAY, DELAY));
+    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), a.clone(), DELAY, DELAY, Address::generate(&env)));
 }
 
 // ------------------------------------------------------------------ zonas y credenciales
@@ -422,7 +427,7 @@ fn sin_asignacion_vigente_no_libera() {
     c.env.ledger().set_timestamp(T0 + DELAY + 11);
     assert_eq!(c.fund.try_report_fire(&report(&c, 0, 5), &report(&c, 1, 5)), Err(Ok(Error::NoResponders)));
     // Cuartel asignado y después dado de baja.
-    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11)]), &(T0 + DAY));
+    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11)]), &(T0 + DELAY + DAY));
     c.fund.revoke_recipient(&id(&c.env, 11));
     assert_eq!(c.fund.try_report_fire(&report(&c, 0, 5), &report(&c, 1, 5)), Err(Ok(Error::NoResponders)));
     assert_eq!(c.token.balance(&s1), 0);
@@ -431,11 +436,66 @@ fn sin_asignacion_vigente_no_libera() {
 }
 
 #[test]
-fn zona_sin_fondos_registra_el_evento_y_no_gasta_la_espera() {
+fn zona_sin_fondos_rechaza_el_reporte_sin_evento_ni_espera() {
     let c = base(true);
     c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &USDC, &0, &0);
-    assert_eq!(c.fund.report_fire(&report(&c, 0, 5), &report(&c, 1, 5)), 1);
+    assert_eq!(c.fund.try_report_fire(&report(&c, 0, 5), &report(&c, 1, 5)), Err(Ok(Error::NothingToRelease)));
     assert_eq!(c.fund.zone(&c.zone).last_release, 0);
+    assert_eq!(c.fund.event_count(), 0);
+}
+
+#[test]
+fn los_dos_datos_tienen_que_ser_de_la_misma_pasada() {
+    let (c, s1, ..) = ready();
+    let a = report(&c, 0, 5);
+    // NOAA-21 vio fuego ayer y NOAA-20 hoy: no es el mismo momento del incendio.
+    let mut b = report(&c, 1, 5);
+    b.data_time = a.data_time - MAX_DATA_SPREAD - 1;
+    assert_eq!(c.fund.try_report_fire(&a, &b), Err(Ok(Error::ReportsTooFarApart)));
+    assert_eq!(c.fund.try_report_fire(&b, &a), Err(Ok(Error::ReportsTooFarApart)));
+    assert_eq!(c.token.balance(&s1), 0);
+    // En el límite, paga.
+    b.data_time = a.data_time - MAX_DATA_SPREAD;
+    c.fund.report_fire(&a, &b);
+    assert!(c.token.balance(&s1) > 0);
+}
+
+#[test]
+fn el_usdc_mandado_directo_al_contrato_se_anota_en_una_zona() {
+    let (c, s1, _, a1) = ready();
+    assert_eq!(c.fund.held(), 1_000 * USDC);
+    // Sin sobrante no hay nada que anotar, y a una zona que no existe tampoco.
+    assert_eq!(c.fund.try_sync_surplus(&c.zone), Err(Ok(Error::NoSurplus)));
+    // Alguien transfiere 300 USDC al contrato sin pasar por `donate_to_zone`.
+    c.token.transfer(&c.donor, &c.fund_id, &(300 * USDC));
+    assert_eq!(c.fund.zone_balance(&c.zone), 1_000 * USDC);
+    assert_eq!(c.fund.try_sync_surplus(&id(&c.env, 77)), Err(Ok(Error::UnknownZone)));
+    assert_eq!(c.fund.sync_surplus(&c.zone), 300 * USDC);
+    assert_eq!(c.fund.zone_balance(&c.zone), 1_300 * USDC);
+    assert_eq!(c.fund.held(), 1_300 * USDC);
+    // Una segunda llamada no inventa saldo.
+    assert_eq!(c.fund.try_sync_surplus(&c.zone), Err(Ok(Error::NoSurplus)));
+    // Lo anotado sigue coincidiendo con lo que el contrato tiene después de un pago…
+    c.fund.report_fire(&report(&c, 0, 5), &report(&c, 1, 5));
+    let pagado = c.token.balance(&s1) + c.token.balance(&a1);
+    assert_eq!(pagado, 280 * USDC);
+    assert_eq!(c.fund.held(), 1_020 * USDC);
+    assert_eq!(c.fund.held(), c.token.balance(&c.fund_id));
+    assert_eq!(c.fund.try_sync_surplus(&c.zone), Err(Ok(Error::NoSurplus)));
+}
+
+#[test]
+fn con_dos_zonas_el_sobrante_no_toma_saldo_de_la_otra() {
+    let (c, ..) = ready();
+    let otra = id(&c.env, 2);
+    c.fund.create_zone(&otra, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &(2 * USDC), &USDC, &USDC);
+    c.fund.donate_to_zone(&c.donor, &otra, &(400 * USDC), &true);
+    assert_eq!(c.fund.held(), 1_400 * USDC);
+    // El contrato tiene 1.400 USDC y los 1.400 están anotados: nadie puede pasar saldo de una zona a otra.
+    assert_eq!(c.fund.try_sync_surplus(&otra), Err(Ok(Error::NoSurplus)));
+    assert_eq!(c.fund.try_sync_surplus(&c.zone), Err(Ok(Error::NoSurplus)));
+    assert_eq!(c.fund.zone_balance(&c.zone), 1_000 * USDC);
+    assert_eq!(c.fund.zone_balance(&otra), 400 * USDC);
 }
 
 // ------------------------------------------------------------------ firmas de los oráculos
@@ -501,6 +561,10 @@ impl MockToken {
         env.storage().persistent().set(&MockKey::Blocked(who), &true);
     }
 
+    pub fn unblock(env: Env, who: Address) {
+        env.storage().persistent().remove(&MockKey::Blocked(who));
+    }
+
     pub fn balance(env: Env, id: Address) -> i128 {
         env.storage().persistent().get(&MockKey::Balance(id)).unwrap_or(0)
     }
@@ -536,6 +600,7 @@ fn con_moneda_de_prueba() -> (Ctx, MockTokenClient<'static>, Address, Address) {
             c.oracle1.clone(),
             DELAY,
             DELAY,
+            c.guardian.clone(),
         ),
     );
     c.fund = BrasaFundClient::new(&c.env, &c.fund_id);
@@ -545,39 +610,169 @@ fn con_moneda_de_prueba() -> (Ctx, MockTokenClient<'static>, Address, Address) {
     c.fund.add_recipient(&id(&c.env, 11), &c.zone, &Kind::Station, &s1);
     c.fund.add_recipient(&id(&c.env, 12), &c.zone, &Kind::Station, &s2);
     c.env.ledger().set_timestamp(T0 + DELAY); // la demora de las credenciales ya se cumplió
-    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11), id(&c.env, 12)]), &(T0 + DAY));
+    c.fund.set_responders(&c.zone, &Vec::from_array(&c.env, [id(&c.env, 11), id(&c.env, 12)]), &(T0 + DELAY + DAY));
     mock.mint(&c.donor, &(10_000 * USDC));
     c.fund.donate_to_zone(&c.donor, &c.zone, &(1_000 * USDC), &true);
     (c, mock, s1, s2)
 }
 
 #[test]
-fn un_pago_que_falla_vuelve_al_fondo_y_no_frena_al_resto() {
+fn un_pago_que_no_llega_queda_a_cobrar_y_no_frena_al_resto() {
     let (c, mock, s1, s2) = con_moneda_de_prueba();
     mock.block(&s2);
     // 10 focos × 14 ha × 1 USDC = 140 USDC, mitad para cada cuartel.
     c.fund.report_fire(&report(&c, 0, 10), &report(&c, 1, 10));
     assert_eq!(c.token.balance(&s1), 70 * USDC);
     assert_eq!(c.token.balance(&s2), 0);
+    // La parte del cuartel bloqueado no vuelve al saldo de la zona: queda a su nombre, dentro del contrato.
     let z = c.fund.zone(&c.zone);
-    assert_eq!(z.balance, 930 * USDC);
+    assert_eq!(z.balance, 860 * USDC);
     assert_eq!(z.total_released, 70 * USDC);
-    assert_eq!(c.token.balance(&c.fund_id), 930 * USDC);
     assert_eq!(z.last_release, T0 + DELAY);
+    assert_eq!(c.fund.owed(&id(&c.env, 12)), 70 * USDC);
+    assert_eq!(c.fund.owed(&id(&c.env, 11)), 0);
+    assert_eq!(c.token.balance(&c.fund_id), 930 * USDC);
+    assert_eq!(c.fund.held(), 930 * USDC);
+    assert_eq!(c.fund.try_sync_surplus(&c.zone), Err(Ok(Error::NoSurplus)));
+    // Mientras siga sin poder recibir, cobrar falla y no se pierde nada.
+    assert!(c.fund.try_claim(&id(&c.env, 12)).is_err());
+    assert_eq!(c.fund.owed(&id(&c.env, 12)), 70 * USDC);
+    // Quien no tiene nada a cobrar, no cobra.
+    assert_eq!(c.fund.try_claim(&id(&c.env, 11)), Err(Ok(Error::NothingToRelease)));
+    assert_eq!(c.fund.try_claim(&id(&c.env, 99)), Err(Ok(Error::UnknownRecipient)));
+    // Cuando puede recibir, cualquiera dispara el cobro y el dinero va a su billetera acreditada.
+    mock.unblock(&s2);
+    assert_eq!(c.fund.claim(&id(&c.env, 12)), 70 * USDC);
+    assert_eq!(c.token.balance(&s2), 70 * USDC);
+    assert_eq!(c.fund.owed(&id(&c.env, 12)), 0);
+    assert_eq!(c.fund.zone(&c.zone).total_released, 140 * USDC);
+    assert_eq!(c.fund.held(), 860 * USDC);
+    assert_eq!(c.fund.held(), c.token.balance(&c.fund_id));
+    // No se cobra dos veces.
+    assert_eq!(c.fund.try_claim(&id(&c.env, 12)), Err(Ok(Error::NothingToRelease)));
 }
 
 #[test]
-fn si_fallan_todos_no_se_gasta_la_espera_ni_el_dato() {
+fn lo_que_quedo_a_cobrar_de_una_credencial_dada_de_baja_vuelve_a_la_zona() {
     let (c, mock, s1, s2) = con_moneda_de_prueba();
     mock.block(&s1);
     mock.block(&s2);
-    let (a, b) = (report(&c, 0, 10), report(&c, 1, 10));
-    c.fund.report_fire(&a, &b);
+    c.fund.report_fire(&report(&c, 0, 10), &report(&c, 1, 10));
+    // No le llegó a nadie, pero el pago quedó asignado: la espera corre y nadie cobra dos veces ese incendio.
     let z = c.fund.zone(&c.zone);
-    assert_eq!(z.balance, 1_000 * USDC);
+    assert_eq!(z.balance, 860 * USDC);
     assert_eq!(z.total_released, 0);
-    assert_eq!(z.last_release, 0);
-    assert_eq!(z.last_data_time0, 0);
+    assert_eq!(z.last_release, T0 + DELAY);
+    assert_eq!(c.fund.owed(&id(&c.env, 11)), 70 * USDC);
+    // La federación da de baja a uno: lo suyo vuelve al saldo de la zona y ya no lo puede cobrar.
+    c.fund.revoke_recipient(&id(&c.env, 11));
+    assert_eq!(c.fund.owed(&id(&c.env, 11)), 0);
+    assert_eq!(c.fund.zone_balance(&c.zone), 930 * USDC);
+    mock.unblock(&s1);
+    assert_eq!(c.fund.try_claim(&id(&c.env, 11)), Err(Ok(Error::RecipientInactive)));
+    assert_eq!(c.token.balance(&s1), 0);
+    assert_eq!(c.fund.held(), 1_000 * USDC);
+    assert_eq!(c.fund.held(), c.token.balance(&c.fund_id));
+}
+
+#[test]
+fn una_zona_casi_vacia_no_paga_ni_gasta_la_espera() {
+    let (c, s1, ..) = ready();
+    // Zona nueva con 20 USDC. Con 5 focos corresponden 280: el piso es el 10 %, 28 USDC.
+    let otra = id(&c.env, 2);
+    c.fund.create_zone(&otra, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &(2 * USDC), &USDC, &USDC);
+    let cuartel = Address::generate(&c.env);
+    c.fund.add_recipient(&id(&c.env, 31), &otra, &Kind::Station, &cuartel);
+    c.env.ledger().set_timestamp(T0 + 2 * DELAY);
+    c.fund.set_responders(&otra, &Vec::from_array(&c.env, [id(&c.env, 31)]), &(T0 + 2 * DELAY + DAY));
+    c.fund.donate_to_zone(&c.donor, &otra, &(20 * USDC), &true);
+    let rep = |sensor| FireReport { zone_id: otra.clone(), ..report(&c, sensor, 5) };
+    assert_eq!(c.fund.try_report_fire(&rep(0), &rep(1)), Err(Ok(Error::BelowMinPayout)));
+    assert_eq!(c.fund.zone(&otra).last_release, 0);
+    assert_eq!(c.token.balance(&cuartel), 0);
+    // Entra una donación que cubre el piso: las mismas firmas pagan.
+    c.fund.donate_to_zone(&c.donor, &otra, &(8 * USDC), &true);
+    c.fund.report_fire(&rep(0), &rep(1));
+    assert_eq!(c.token.balance(&cuartel), 28 * USDC);
+    assert_eq!(c.token.balance(&s1), 0);
+}
+
+#[test]
+fn los_dos_reportes_tienen_que_ser_del_mismo_incendio() {
+    let (c, s1, ..) = ready();
+    let a = report(&c, 0, 5);
+    let mut b = report(&c, 1, 5);
+    b.incident_id = id(&c.env, 201);
+    assert_eq!(c.fund.try_report_fire(&a, &b), Err(Ok(Error::BadReports)));
+    assert_eq!(c.token.balance(&s1), 0);
+    assert_eq!(c.fund.event_count(), 0);
+}
+
+#[test]
+fn el_guardian_frena_pero_no_manda() {
+    let c = base(true);
+    assert_eq!(c.fund.guardian(), c.guardian);
+    // Frena una propuesta de oráculo.
+    assert_eq!(c.fund.try_veto_oracle(&0), Err(Ok(Error::NothingPending)));
+    c.fund.propose_oracle(&0, &Address::generate(&c.env));
+    c.fund.veto_oracle(&0);
+    assert_eq!(c.fund.pending_oracle(&0), None);
+    // Frena un traspaso de federación.
+    assert_eq!(c.fund.try_veto_federation(), Err(Ok(Error::NothingPending)));
+    c.fund.transfer_federation(&Some(Address::generate(&c.env)));
+    c.fund.veto_federation();
+    assert_eq!(c.fund.pending_federation(), None);
+    // Da de baja una credencial.
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &(500 * USDC), &USDC, &0, &0);
+    c.fund.add_recipient(&id(&c.env, 11), &c.zone, &Kind::Station, &Address::generate(&c.env));
+    c.fund.veto_recipient(&id(&c.env, 11));
+    assert!(!c.fund.recipient(&id(&c.env, 11)).active);
+    // La federación no puede traspasarse al guardián: el que frena no puede ser el que manda.
+    c.fund.transfer_federation(&Some(c.guardian.clone()));
+    c.env.ledger().set_timestamp(T0 + FEDERATION_TRANSFER_DELAY);
+    assert_eq!(c.fund.try_accept_federation(), Err(Ok(Error::BadConfig)));
+    // El guardián pasa su rol, pero no a la federación.
+    assert_eq!(c.fund.try_transfer_guardian(&c.federation), Err(Ok(Error::BadConfig)));
+    let nuevo = Address::generate(&c.env);
+    c.fund.transfer_guardian(&nuevo);
+    assert_eq!(c.fund.guardian(), nuevo);
+}
+
+#[test]
+fn solo_el_guardian_veta_y_no_puede_ser_la_federacion() {
+    let c = base(false);
+    // Sin la firma del guardián, ningún veto pasa.
+    assert!(c.fund.try_veto_oracle(&0).is_err());
+    assert!(c.fund.try_veto_federation().is_err());
+    assert!(c.fund.try_veto_recipient(&id(&c.env, 11)).is_err());
+    assert!(c.fund.try_transfer_guardian(&Address::generate(&c.env)).is_err());
+    // Un contrato no se puede crear con la misma cuenta en los dos roles.
+    let env = Env::default();
+    let a = Address::generate(&env);
+    let b = Address::generate(&env);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b.clone(), DELAY, DELAY, a.clone()));
+    }));
+    assert!(r.is_err());
+}
+
+#[test]
+fn donar_directo_con_la_tesoreria_bloqueada_llega_sin_comision() {
+    let (c, mock, s1, _) = con_moneda_de_prueba();
+    mock.block(&c.treasury);
+    let saldo = c.token.balance(&c.donor);
+    c.fund.donate_to_recipient(&c.donor, &id(&c.env, 11), &(100 * USDC), &true);
+    assert_eq!(c.token.balance(&s1), 100 * USDC);
+    assert_eq!(c.token.balance(&c.donor), saldo - 100 * USDC);
+    // Con la tesorería en orden, un donante al que no le alcanza para la comisión no dona.
+    mock.unblock(&c.treasury);
+    let justo = Address::generate(&c.env);
+    mock.mint(&justo, &(100 * USDC));
+    assert_eq!(
+        c.fund.try_donate_to_recipient(&justo, &id(&c.env, 11), &(100 * USDC), &true),
+        Err(Ok(Error::BelowMinDonation))
+    );
+    assert_eq!(c.token.balance(&justo), 100 * USDC);
 }
 
 // ------------------------------------------------------------------ roles
@@ -590,9 +785,19 @@ fn traspaso_de_federacion_en_dos_pasos() {
     assert_eq!(c.fund.federation(), c.federation);
     assert_eq!(
         c.fund.pending_federation(),
-        Some(PendingFederation { account: nueva.clone(), valid_until: T0 + FEDERATION_TRANSFER_WINDOW })
+        Some(PendingFederation {
+            account: nueva.clone(),
+            active_from: T0 + FEDERATION_TRANSFER_DELAY,
+            valid_until: T0 + FEDERATION_TRANSFER_DELAY + FEDERATION_TRANSFER_WINDOW,
+        })
     );
     c.fund.propose_oracle(&0, &Address::generate(&c.env));
+    // Antes de la espera no se puede aceptar: la federación actual tiene tiempo de cancelar.
+    assert_eq!(c.fund.try_accept_federation(), Err(Ok(Error::NotYetActive)));
+    c.env.ledger().set_timestamp(T0 + FEDERATION_TRANSFER_DELAY - 1);
+    assert_eq!(c.fund.try_accept_federation(), Err(Ok(Error::NotYetActive)));
+    assert_eq!(c.fund.federation(), c.federation);
+    c.env.ledger().set_timestamp(T0 + FEDERATION_TRANSFER_DELAY);
     c.fund.accept_federation();
     assert_eq!(c.fund.federation(), nueva);
     assert_eq!(c.fund.pending_federation(), None);
@@ -609,11 +814,14 @@ fn un_traspaso_de_federacion_vence() {
     let c = base(true);
     let nueva = Address::generate(&c.env);
     c.fund.transfer_federation(&Some(nueva.clone()));
-    c.env.ledger().set_timestamp(T0 + FEDERATION_TRANSFER_WINDOW + 1);
+    let vence = T0 + FEDERATION_TRANSFER_DELAY + FEDERATION_TRANSFER_WINDOW;
+    c.env.ledger().set_timestamp(vence + 1);
     assert_eq!(c.fund.try_accept_federation(), Err(Ok(Error::ProposalExpired)));
     assert_eq!(c.fund.federation(), c.federation);
-    // Proponerlo de nuevo abre otro plazo.
+    // Proponerlo de nuevo abre otra espera y otro plazo.
     c.fund.transfer_federation(&Some(nueva.clone()));
+    assert_eq!(c.fund.try_accept_federation(), Err(Ok(Error::NotYetActive)));
+    c.env.ledger().set_timestamp(vence + 1 + FEDERATION_TRANSFER_DELAY);
     c.fund.accept_federation();
     assert_eq!(c.fund.federation(), nueva);
 }
@@ -640,14 +848,14 @@ fn las_demoras_tienen_piso_y_techo() {
         let a = Address::generate(&env);
         let b = Address::generate(&env);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b.clone(), rd, od));
+            env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b.clone(), rd, od, b.clone()));
         }));
         assert!(r.is_err(), "aceptó demoras {rd} y {od}");
     }
     let env = Env::default();
     let a = Address::generate(&env);
     let b = Address::generate(&env);
-    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b, MIN_DELAY, MAX_DELAY));
+    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b.clone(), MIN_DELAY, MAX_DELAY, b));
 }
 
 #[test]
@@ -728,8 +936,8 @@ fn un_pago_con_todos_los_destinatarios_que_admite_la_zona_entra() {
     c.fund.add_recipient(&id(&c.env, 90), &c.zone, &Kind::Station, &Address::generate(&c.env));
     let mut de_mas = cuarteles.clone();
     de_mas.push_back(id(&c.env, 90));
-    assert_eq!(c.fund.try_set_responders(&c.zone, &de_mas, &(T0 + DAY)), Err(Ok(Error::TooManyRecipients)));
-    c.fund.set_responders(&c.zone, &cuarteles, &(T0 + DAY));
+    assert_eq!(c.fund.try_set_responders(&c.zone, &de_mas, &(T0 + DELAY + DAY)), Err(Ok(Error::TooManyRecipients)));
+    c.fund.set_responders(&c.zone, &cuarteles, &(T0 + DELAY + DAY));
     c.mint.mint(&c.donor, &(10_000 * USDC));
     c.fund.donate_to_zone(&c.donor, &c.zone, &(1_000 * USDC), &true);
     // 5 focos = 70 ha x 4 USDC = 280 USDC entre 15 cuarteles y 10 entidades, en una sola transacción.
@@ -756,6 +964,7 @@ fn si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision() {
     assert_eq!(c.token.balance(&c.donor), saldo - 105 * USDC);
     assert_eq!(c.fund.zone_balance(&c.zone), antes + 105 * USDC);
     assert_eq!(c.token.balance(&c.fund_id), c.fund.zone_balance(&c.zone));
+    assert_eq!(c.fund.held(), c.fund.zone_balance(&c.zone));
 }
 
 #[test]

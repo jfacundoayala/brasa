@@ -16,8 +16,9 @@ Hoy corre en la red de prueba de Stellar, con USDC de prueba.
 
 ## Quién puede hacer qué
 
-- **Cualquiera:** donar (`donate_to_zone`, `donate_to_recipient`) y enviar un par de reportes ya autorizados por los dos oráculos (`report_fire`).
+- **Cualquiera:** donar (`donate_to_zone`, `donate_to_recipient`), enviar un par de reportes ya autorizados por los dos oráculos (`report_fire`) y, desde el próximo contrato, disparar el cobro de lo que quedó a nombre de un destinatario (`claim`) o anotar en una zona el USDC mandado directo al contrato (`sync_surplus`). Ninguna de las dos saca dinero hacia una cuenta que el contrato no haya elegido antes.
 - **Federación:** crear zonas, acreditar y dar de baja destinatarios, asignar cuarteles a un incendio, proponer o cancelar el cambio de un oráculo y traspasar su rol. No puede mover el fondo.
+- **Guardián** (desde el próximo contrato): una cuenta de otra organización que solo frena. Cancela una propuesta de oráculo o un traspaso de federación y da de baja una credencial. No propone, no acredita, no asigna y no mueve el fondo. No puede ser la misma cuenta que la federación.
 - **Dos oráculos,** uno por satélite: cada uno autoriza su reporte. Ninguno puede liberar solo.
 - **Visitante de la web:** solo lee. Firma sus donaciones con su propia billetera.
 
