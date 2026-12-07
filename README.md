@@ -47,7 +47,7 @@ No existe ninguna función para retirar el fondo. Los oráculos se cambian de a 
 **Resultados:**
 - **Prueba histórica:** con los focos de Salta de 2012 a 2025, las capas bajan los días con pago posible de 1.088 a 110.
 - **Pago de punta a punta en Stellar, 19/11/2026:** dos reportes de 6 y 5 focos; el contrato tomó 5 y calculó la meta. El fondo de la zona pasó de 950 a 670 USDC en una transacción: 210 al cuartel y 70 a la asistencia. Ese día no había incendios en Salta, así que los focos de la prueba se cargaron a mano; con los datos reales del día el oráculo contó cero y no envió nada.
-- **Tests:** 35 del contrato de Stellar y 71 del oráculo.
+- **Tests:** 35 del contrato de Stellar y 75 del oráculo.
 
 ## Por qué blockchain
 
