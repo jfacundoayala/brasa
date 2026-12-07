@@ -734,6 +734,13 @@ fn un_pago_con_todos_los_destinatarios_que_admite_la_zona_entra() {
     c.fund.donate_to_zone(&c.donor, &c.zone, &(1_000 * USDC), &true);
     // 5 focos = 70 ha x 4 USDC = 280 USDC entre 15 cuarteles y 10 entidades, en una sola transacción.
     c.fund.report_fire(&report(&c, 0, 5), &report(&c, 1, 5));
+    // Topes por transacción de la red principal (protocolo 29): 16.384 bytes de eventos, 200 entradas
+    // escritas, 400 millones de instrucciones. El de eventos es el más justo: este pago usa cerca del 80 %.
+    // Si alguien agranda un evento o sube los topes de destinatarios, esta prueba avisa antes que la red.
+    let gasto = c.env.cost_estimate().resources();
+    assert!(gasto.contract_events_size_bytes <= 14_000, "eventos: {} bytes", gasto.contract_events_size_bytes);
+    assert!(gasto.write_entries <= 100, "entradas escritas: {}", gasto.write_entries);
+    assert!(gasto.instructions <= 100_000_000, "instrucciones: {}", gasto.instructions);
     assert!(billeteras.iter().all(|w| c.token.balance(w) > 0));
     assert_eq!(billeteras.iter().map(|w| c.token.balance(w)).sum::<i128>(), 280 * USDC);
 }
