@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Logo from "@/components/Logo";
+import { PAGO } from "@/lib/pago-ejemplo";
 
 const TITULO = "Un pago, paso a paso · brasa";
 const DESCRIPCION = "Qué pasó en el pago de punta a punta del 19 de noviembre: quién reportó, cuánto se envió, a quién le llegó y cómo comprobarlo.";
@@ -20,10 +21,10 @@ export const metadata: Metadata = {
   },
 };
 
-// Los datos salen de docs/tecnico/DIRECCIONES.md. El comprobante (/comprobante) se define en next.config.mjs.
-const TOTAL = 280;
-const CUARTEL = 210;
-const ASISTENCIA = 70;
+// Los datos están en lib/pago-ejemplo.ts. El comprobante (/comprobante) se define en next.config.mjs.
+const TOTAL = PAGO.total;
+const CUARTEL = PAGO.cuartel;
+const ASISTENCIA = PAGO.asistencia;
 const pct = (n: number) => `${Math.round((n / TOTAL) * 100)} %`;
 
 const PASOS = [

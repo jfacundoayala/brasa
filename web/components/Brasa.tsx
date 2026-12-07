@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { MotionConfig } from "motion/react";
 import Revelar from "./Revelar";
+import Demostracion from "./Demostracion";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type Deployment,
@@ -129,8 +130,27 @@ export default function Brasa() {
     setSelInc(null);
   };
 
+  // El fondo se lee con el SDK de Stellar, que es lo más pesado de la página. Se espera a que la persona se acerque
+  // al mapa o a la tarjeta de donar (o toque algo): así la portada responde enseguida en el celular.
+  const [cerca, setCerca] = useState(false);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined" || /^#(mapa|donar)/.test(window.location.hash)) return setCerca(true);
+    const gestos = ["pointerdown", "keydown"] as const;
+    const listo = () => setCerca(true);
+    const io = new IntersectionObserver((lote) => lote.some((e) => e.isIntersecting) && listo(), { rootMargin: "600px 0px" });
+    for (const id of ["mapa", "donar"]) {
+      const el = document.getElementById(id);
+      if (el) io.observe(el);
+    }
+    gestos.forEach((g) => window.addEventListener(g, listo, { passive: true, once: true }));
+    return () => {
+      io.disconnect();
+      gestos.forEach((g) => window.removeEventListener(g, listo));
+    };
+  }, []);
+
   const refreshZone = useCallback(() => {
-    if (!dep || !focos) return;
+    if (!dep || !focos || !cerca) return;
     loadZone(dep, confirmados(focos))
       .then((z) => {
         setZone(z);
@@ -139,12 +159,12 @@ export default function Brasa() {
       .catch(() =>
         setZoneErr("No pude leer el fondo ahora. La red de prueba de Stellar se reinicia de vez en cuando; el último pago quedó guardado en «Un pago, paso a paso»."),
       );
-  }, [dep, focos]);
+  }, [dep, focos, cerca]);
   useEffect(refreshZone, [refreshZone]);
 
   // La billetera se elige en la ventana del kit. Si ya hay una cuenta conectada en este sitio, se sigue con esa.
   useEffect(() => {
-    if (!dep) return;
+    if (!dep || !cerca) return;
     let sigue = true;
     import("@/lib/stellar")
       .then((m) => m.cuentaStellar(dep))
@@ -155,7 +175,7 @@ export default function Brasa() {
     return () => {
       sigue = false;
     };
-  }, [dep]);
+  }, [dep, cerca]);
 
   // Saldo de USDC del donante
   useEffect(() => {
@@ -173,13 +193,13 @@ export default function Brasa() {
     }
   }, [amount]);
   useEffect(() => {
-    if (!dep || monto === null) return setReparto(null);
+    if (!dep || !cerca || monto === null) return setReparto(null);
     let ok = true;
     quoteSplit(dep, monto, cubrir).then((r) => ok && setReparto(r)).catch(() => ok && setReparto(null));
     return () => {
       ok = false;
     };
-  }, [dep, monto, cubrir]);
+  }, [dep, cerca, monto, cubrir]);
 
   async function connect() {
     if (!dep) return;
@@ -314,6 +334,7 @@ export default function Brasa() {
               </Revelar>
             ))}
           </ol>
+          <Demostracion />
         </section>
 
         {/* 3 · Mapa en vivo */}
