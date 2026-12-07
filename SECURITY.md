@@ -33,4 +33,4 @@ Qué se revisó y qué se corrigió en el contrato: [`docs/seguridad/LEEME.md`](
 Plan completo: [`docs/producto/roadmap.md`](docs/producto/roadmap.md).
 
 ## Cómo reportar un problema
-Escribí por privado a los mantenedores del repositorio (Juan Facundo Ayala o Gastón Persoglia), por GitHub. **No abras un issue público** con el detalle de una vulnerabilidad.
+Escribí por privado a quien mantiene el repositorio, por GitHub. **No abras un issue público** con el detalle de una vulnerabilidad.

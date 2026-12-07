@@ -6,9 +6,8 @@ Antes de cerrar los números, salimos a preguntarle a quien apaga el fuego. Esta
 
 | | |
 |---|---|
-| **Entrevistado** | Comandante Mayor Juan Chávez |
+| **Entrevistado** | Comandante Mayor del cuartel |
 | **Cuartel** | Bomberos Voluntarios de Salta "Martín Miguel de Güemes" |
-| **Entrevistó** | Juan Facundo Ayala, por el equipo de brasa |
 | **Cuándo** | 12 de noviembre de 2026 |
 | **Permiso** | Autorizó usar la entrevista en el proyecto |
 

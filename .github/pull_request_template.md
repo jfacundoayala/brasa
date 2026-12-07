@@ -10,4 +10,4 @@
 
 ## Seguridad
 - [ ] Sin claves, `.env` ni billeteras en el diff (`git diff --cached`)
-- [ ] Si toca `stellar/contracts/`, lo revisa Gastón
+- [ ] Si toca un contrato, lo revisa una segunda persona antes de unirlo

@@ -13,7 +13,7 @@ Tests: 32 del contrato y 65 del oráculo.
 
 Lo que sigue en este documento es la historia de la primera versión del contrato, escrita en Solidity ([`avalanche/`](../../avalanche/README.md)).
 
-El contrato pasó por varias rondas de revisión antes de la entrega, propias y con herramientas de análisis externas. Cada hallazgo corregido quedó cubierto por un test que corre en cada cambio.
+El contrato pasó por varias rondas de revisión antes de desplegarse, propias y con herramientas de análisis externas. Cada hallazgo corregido quedó cubierto por un test que corre en cada cambio.
 
 Las medidas de seguridad y cómo avisar de un problema están en [`../../SECURITY.md`](../../SECURITY.md). Qué frena cada ataque: [`MODELO-DE-AMENAZAS.md`](MODELO-DE-AMENAZAS.md).
 

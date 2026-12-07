@@ -34,7 +34,22 @@ export default function Brasas({ cantidad = 70 }: { cantidad?: number }) {
       fase: Math.random() * Math.PI * 2,
       vida: 0.4 + Math.random() * 0.6,
     });
-    const chispas = Array.from({ length: cantidad }, () => nueva(false));
+    // En el celular alcanza con menos chispas: el procesador es más lento y la pantalla más chica.
+    const chico = window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
+    const chispas = Array.from({ length: chico ? Math.round(cantidad * 0.45) : cantidad }, () => nueva(false));
+    // El brillo se dibuja una sola vez y después se estampa: crear un degradado por chispa en cada cuadro es caro.
+    const LADO = 32;
+    const sello = document.createElement("canvas");
+    sello.width = sello.height = LADO;
+    const gs = sello.getContext("2d");
+    if (gs) {
+      const grad = gs.createRadialGradient(LADO / 2, LADO / 2, 0, LADO / 2, LADO / 2, LADO / 2);
+      grad.addColorStop(0, "rgba(230,242,255,1)");
+      grad.addColorStop(0.35, "rgba(120,180,255,0.5)");
+      grad.addColorStop(1, "rgba(80,140,255,0)");
+      gs.fillStyle = grad;
+      gs.fillRect(0, 0, LADO, LADO);
+    }
     let visible = true;
     let raf = 0;
     let antes = performance.now();
@@ -53,15 +68,10 @@ export default function Brasas({ cantidad = 70 }: { cantidad?: number }) {
         const alto = Math.max(0, Math.min(1, p.y / h));
         const a = p.vida * (0.25 + 0.75 * alto) * (0.7 + 0.3 * Math.sin(p.fase * 3));
         const r = p.r * 4;
-        const grad = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-        grad.addColorStop(0, `rgba(230,242,255,${a})`);
-        grad.addColorStop(0.35, `rgba(120,180,255,${a * 0.5})`);
-        grad.addColorStop(1, "rgba(80,140,255,0)");
-        g.fillStyle = grad;
-        g.beginPath();
-        g.arc(p.x, p.y, r, 0, Math.PI * 2);
-        g.fill();
+        g.globalAlpha = Math.max(0, a);
+        g.drawImage(sello, p.x - r, p.y - r, r * 2, r * 2);
       }
+      g.globalAlpha = 1;
       if (visible && !quieto) raf = requestAnimationFrame(dibujar);
     };
     raf = requestAnimationFrame(dibujar);

@@ -12,7 +12,7 @@ Solo red de prueba. Sin auditoría externa.
 
 No existe ninguna función para retirar el fondo.
 
-## Diferencias con la versión de Avalanche
+## Diferencias con la primera versión (Solidity)
 
 - Los oráculos son cuentas de Stellar que autorizan la llamada. La red evita que una firma se use dos veces.
 - USDC en Stellar tiene 7 decimales.
