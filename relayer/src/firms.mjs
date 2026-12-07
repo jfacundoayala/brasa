@@ -1,5 +1,6 @@
 // Lectura de focos de calor de NASA FIRMS (CSV) y conteo por sensor.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,6 +98,8 @@ export function nivelConfianza(f) {
 }
 
 export function cargarCsvLocal(ruta) {
+  // Las copias publicadas de un reporte van comprimidas (<archivo>.csv.gz): se leen igual.
+  if (!existsSync(ruta) && existsSync(`${ruta}.gz`)) return parseCsv(gunzipSync(readFileSync(`${ruta}.gz`)).toString("utf8"));
   return parseCsv(readFileSync(ruta, "utf8"));
 }
 

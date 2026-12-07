@@ -4,8 +4,9 @@
 // siempre (la ventana de "últimas 24 h" se mueve), así que sin una copia nadie podría rehacer la huella.
 // Cada reporte deja una carpeta datos-reportes/<fecha UTC>/ con los CSV (mismos nombres que sample-data/)
 // y huellas.json. Cualquiera la verifica con:  node src/index.mjs verificar-hash --tx <hash> --datos <carpeta>
-import { mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 
 /** Nombre de carpeta seguro para Windows a partir de una fecha: 2026-11-12T03-15-00Z. */
 export function sello(fecha = new Date()) {
@@ -31,4 +32,24 @@ export function guardarDatosDelReporte(base, nombre, sensores, crudos, datos) {
   }
   writeFileSync(resolve(carpeta, "huellas.json"), JSON.stringify({ fuente: "NASA FIRMS (API de área, últimas 24 h)", huellas }, null, 2) + "\n");
   return carpeta;
+}
+
+/**
+ * Lo que se sube para que cualquiera pueda rehacer la huella de un reporte: los CSV comprimidos y huellas.json,
+ * bajo reportes/<nombre de la carpeta>/. Los CSV van con gzip porque el archivo público de 48 h pesa varios megas;
+ * `verificar-hash --datos` los lee comprimidos, sin pasos de más.
+ * @param {string} carpeta  una carpeta de datos-reportes/
+ * @returns {{ruta:string, contenido:Buffer}[]}
+ */
+export function archivosParaPublicar(carpeta) {
+  const nombre = basename(resolve(carpeta));
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$/.test(nombre)) throw new Error(`"${nombre}" no parece una carpeta de datos-reportes/ (se esperaba algo como 2026-11-12T03-15-00Z).`);
+  const archivos = readdirSync(carpeta).filter((a) => a === "huellas.json" || a.endsWith(".csv")).sort();
+  if (!archivos.includes("huellas.json") || archivos.length < 2) throw new Error(`En ${carpeta} faltan los CSV o huellas.json.`);
+  return archivos.map((a) => {
+    const crudo = readFileSync(resolve(carpeta, a));
+    return a.endsWith(".csv")
+      ? { ruta: `reportes/${nombre}/${a}.gz`, contenido: gzipSync(crudo, { level: 9 }) }
+      : { ruta: `reportes/${nombre}/${a}`, contenido: crudo };
+  });
 }
