@@ -726,7 +726,7 @@ export default function Brasa() {
           <div>
             <Logo height={34} claro />
             <p className="m-0 mt-2 font-display text-lg font-bold text-tinta">Ayuda a tiempo, recursos a la vista.</p>
-            <p className="m-0 mt-1 text-sm">Hecho en Chaco para el mundo · Juan Facundo Ayala y Gastón Persoglia</p>
+            <p className="m-0 mt-1 text-sm">Hecho en Chaco, Argentina, para el mundo</p>
           </div>
           <nav className="grid gap-2 text-[15px]" aria-label="Enlaces">
             <Link className={enlace} href="/fundamentos">Fundamentos</Link>

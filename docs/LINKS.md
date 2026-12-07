@@ -4,7 +4,6 @@ Todo lo que hay para ver de brasa, en un solo lugar. El proyecto nació en el Ha
 
 | Qué | Dónde |
 |---|---|
-| Video de la primera versión | <https://youtu.be/Kv2nUGe9D3A> |
 | Web | <https://brasafund.vercel.app> |
 | Todos los links | <https://brasafund.vercel.app/links> |
 | Presentación | [`brasa-deck.pdf`](presentacion/brasa-deck.pdf) |
@@ -13,6 +12,8 @@ Todo lo que hay para ver de brasa, en un solo lugar. El proyecto nació en el Ha
 | Código del contrato | [`stellar/`](../stellar) |
 | Pago de punta a punta del 19/11 | <https://stellar.expert/explorer/testnet/tx/9789094c217e84c3aeb28836751057e77f98bc36a7056af1fd72b3fc445dd532> |
 | Entrevista de validación | [`VALIDACION-BOMBEROS.md`](producto/VALIDACION-BOMBEROS.md) |
+| Video de la primera versión (Solidity) | <https://youtu.be/Kv2nUGe9D3A> |
+| Video de la primera versión (Solidity) | <https://youtu.be/Kv2nUGe9D3A> |
 
 ## El código
 
@@ -25,5 +26,3 @@ Todo lo que hay para ver de brasa, en un solo lugar. El proyecto nació en el Ha
 | [`avalanche/`](../avalanche) | La primera versión del contrato, en Solidity |
 
 Cómo correrlo y comprobarlo: [`README.md`](../README.md).
-
-Equipo: Juan Facundo Ayala y Gastón Persoglia.

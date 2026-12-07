@@ -2,7 +2,7 @@
 
 > Propuesta para el piloto. Hoy la web corre en Vercel. Paso siguiente: una VM de Oracle Cloud (Always Free) siempre prendida, que baja los focos de NASA cada 3 horas y sirve la web. Más adelante puede alojar el oráculo de una federación.
 
-> **No confundir:** en el track, "Oracle" es **la empresa Oracle** y su nube. El **oráculo** de blockchain es otra cosa: es quien le lleva el dato de NASA al contrato, y en brasa ya existe (dos cuentas de Stellar, `firmar` y `enviar`). Esta guía es para **alojar la web** en Oracle Cloud.
+> **No confundir:** acá "Oracle" es **la empresa Oracle** y su nube. El **oráculo** de blockchain es otra cosa: es quien le lleva el dato de NASA al contrato, y en brasa ya existe (dos cuentas de Stellar, `firmar` y `enviar`). Esta guía es para **alojar la web** en Oracle Cloud.
 > Atajo: con el repo clonado en la VM, `bash ~/brasa/deploy/setup-vm.sh` hace los pasos 4 a 10.
 
 > **Objetivo:** que la web de brasa tenga un **link público** y muestre **datos de NASA en vivo**, corriendo en una VM de Oracle Cloud. Todo es en la red de prueba.

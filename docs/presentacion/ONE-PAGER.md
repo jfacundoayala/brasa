@@ -30,7 +30,7 @@ Los satélites no tienen fronteras: **NASA FIRMS cubre todo el planeta, gratis**
 
 ## Por qué blockchain, y no una base de datos común
 En una base de datos, quien la administra puede cambiar la regla, mover el dinero o borrar el historial. El donante tiene que creerle. Acá:
-- **No hay función para sacar el fondo a una dirección cualquiera:** solo cobran damnificados con credencial y cuarteles asignados al incendio. Hoy la credencial y la asignación las da una billetera del equipo. Paso siguiente: que las dé la federación de bomberos.
+- **No hay función para sacar el fondo a una dirección cualquiera:** solo cobran damnificados con credencial y cuarteles asignados al incendio. Hoy la credencial y la asignación las da una billetera de prueba que operan los autores de brasa. Paso siguiente: que las dé la federación de bomberos.
 - **La regla es pública y no se cambia en silencio:** cualquiera puede leerla para recalcular la meta.
 - **El dato es verificable:** cada reporte guarda la huella del dato de NASA. Cualquiera la verifica con `verificar-hash`.
 - **Si el dato miente,** hay límites: dos satélites que vean fuego en el mismo lugar, dos oráculos, un mínimo de focos, la meta como techo de cada pago y una espera entre liberaciones. Un mismo dato no paga dos veces.
@@ -68,5 +68,5 @@ En una base de datos, quien la administra puede cambiar la regla, mover el diner
 Salta → NOA y NEA → Argentina → Latinoamérica → **el mundo**. Las mismas reglas públicas, con una red de oráculos de varios operadores independientes.
 
 **Ayuda a tiempo, recursos a la vista: eso es brasa.**
-*Datos: NASA FIRMS, GOES-19 (INPE), Open-Meteo, Esri World Imagery, AWS Terrain Tiles · Hecho en Chaco por Juan Facundo Ayala y Gastón Persoglia.*
+*Datos: NASA FIRMS, GOES-19 (INPE), Open-Meteo, Esri World Imagery, AWS Terrain Tiles · Hecho en Chaco, Argentina.*
 *Web: brasafund.vercel.app · Código: github.com/jfacundoayala/brasa*

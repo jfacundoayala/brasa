@@ -84,7 +84,7 @@ export default function Links() {
         })}
       </nav>
       <p style={{ marginTop: 30, fontSize: 13, color: "var(--color-tinta-2)", textAlign: "center" }}>
-        Hecho en Chaco, Argentina, para el mundo · Juan Facundo Ayala y Gastón Persoglia
+        Hecho en Chaco, Argentina, para el mundo
       </p>
     </main>
   );
