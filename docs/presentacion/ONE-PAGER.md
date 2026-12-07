@@ -43,7 +43,7 @@ En una base de datos, quien la administra puede cambiar la regla, mover el diner
 - **Prueba histórica:** con los focos de Salta de 2012 a 2025, las seis capas bajan los días con pago posible de 1.088 a 110.
 - **La regla ya pagó con datos reales (12/11, primera versión del contrato):** dos satélites de la NASA confirmaron 10 focos y el contrato envió 9,5 USDC a dos cuarteles y a la asistencia de damnificados. La huella de los datos coincide.
 - **USDC es el dinero que llega.** Cada operación paga una comisión de red en XLM, la moneda de Stellar: una fracción de centavo.
-- 95 tests en verde: 32 del contrato, 63 del oráculo. Web en **brasafund.vercel.app**: mapa con incendios de nivel 1, 2 y 3. Al tocar uno muestra cuánto hace falta, en USDC y en pesos, con el cuartel de referencia. Donación desde la web, con la comisión visible antes de confirmar.
+- 106 tests en verde: 35 del contrato, 71 del oráculo. Web en **brasafund.vercel.app**: mapa con incendios de nivel 1, 2 y 3. Al tocar uno muestra cuánto hace falta, en USDC y en pesos, con el cuartel de referencia. Donación desde la web, con la comisión visible antes de confirmar.
 
 ## A quién le sirve (y por qué lo va a pedir)
 - **Bomberos voluntarios y brigadas:** cobran cuando el fuego está confirmado, no días después. Cada pago les queda anotado para rendir cuentas.
@@ -61,7 +61,7 @@ En una base de datos, quien la administra puede cambiar la regla, mover el diner
 - **Quién cobra:** solo el cuartel que la federación asigna al incendio. Así el fondo paga a quien combate.
 - **Datos:** dos satélites de la NASA confirman cada foco. Paso siguiente: sumar un segundo proveedor de datos satelitales.
 - **Velocidad:** el dinero sale **en segundos desde que el dato llega a la cadena**. Paso siguiente: bajar a menos de 1 hora la demora de FIRMS, hoy de unas 3 horas.
-- **Seguridad:** código público y verificable, con 95 tests en verde. Auditoría externa en el roadmap (ver [`LEEME.md`](../seguridad/LEEME.md)).
+- **Seguridad:** código público y verificable, con 106 tests en verde. Auditoría externa en el roadmap (ver [`LEEME.md`](../seguridad/LEEME.md)).
 - **Lo que sigue:** red principal con la federación de bomberos y pago por tramos contra comprobantes.
 
 ## Hacia dónde va
