@@ -23,7 +23,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BBOX, POLIGONO_SALTA, SENSORES, SENSOR_EXTRA, bajarFirmsTexto, bajarFirmsPublicoTexto, parseCsv, cargarCsvLocal, nivelConfianza, resumir, cruzarSensores, huellaPoligono } from "./firms.mjs";
+import { BBOX, POLIGONO_SALTA, SENSORES, SENSOR_EXTRA, bajarFirmsTexto, bajarFirmsPublicoTexto, parseCsv, COLUMNAS_FIRMS, cargarCsvLocal, nivelConfianza, resumir, cruzarSensores, huellaPoligono } from "./firms.mjs";
 import { agruparIncendios } from "./incendios.mjs";
 import { cargarMapas, contarPorCapas } from "./capas.mjs";
 import { autorizarReporte, despliegue, enviarAutorizados, enviarReportes, fraseDeRed, ledgerDeVencimiento, leerFirma, leerOraculo, leerZona } from "./stellar.mjs";
@@ -78,12 +78,12 @@ async function leerDatos(referencia) {
     let filas;
     if (publico) {
       crudos[s.clave] = await bajarFirmsPublicoTexto(s.publico);
-      filas = parseCsv(crudos[s.clave]);
+      filas = parseCsv(crudos[s.clave], COLUMNAS_FIRMS);
     } else if (vivo) {
       const key = process.env.MAP_KEY;
       if (!key) throw new Error("Con --live hace falta MAP_KEY en el entorno (la sacás gratis en firms.modaps.eosdis.nasa.gov/api/map_key).");
       crudos[s.clave] = await bajarFirmsTexto(s.fuenteApi, key);
-      filas = parseCsv(crudos[s.clave]);
+      filas = parseCsv(crudos[s.clave], COLUMNAS_FIRMS);
     } else {
       filas = cargarCsvLocal(resolve(muestras, s.archivo));
     }

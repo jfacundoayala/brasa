@@ -202,6 +202,24 @@ export function horaDeFila(f) {
   return Number.isFinite(t) ? Math.floor(t / 1000) : 0;
 }
 
+/** Dos detecciones del mismo satélite separadas por menos de esto son de la misma pasada (la órbita dura ~101 min). */
+export const PASADA_SEGUNDOS = 30 * 60;
+
+/** `porHora`: Map(hora en segundos -> Set de píxeles). Devuelve cuántos píxeles distintos vio la pasada que más vio. */
+export function mayorPasada(porHora) {
+  const horas = [...porHora.keys()].sort((a, b) => a - b);
+  let mayor = 0;
+  let pasada = new Set();
+  let anterior = -Infinity;
+  for (const h of horas) {
+    if (h - anterior > PASADA_SEGUNDOS) pasada = new Set();
+    porHora.get(h).forEach((p) => pasada.add(p));
+    mayor = Math.max(mayor, pasada.size);
+    anterior = h;
+  }
+  return mayor;
+}
+
 /** Capa 6, persistencia: el incendio tiene que verse en al menos estos días (UTC) distintos. */
 export const DIAS_MINIMOS = 2;
 
@@ -211,7 +229,8 @@ export const DIAS_MINIMOS = 2;
  *
  *   alta confianza -> sin fuentes fijas -> fuera de cultivo -> incendios que ven los dos satélites
  *   -> que se vieron en `diasMin` días distintos -> el más grande.
- *   Un mismo píxel cuenta una vez por satélite, aunque lo vea en varias pasadas.
+ *   Cada satélite cuenta los píxeles de UNA pasada, la que más vio. Sumar las pasadas de dos días contaría
+ *   varias veces el mismo terreno: el píxel de VIIRS cambia de lugar y de tamaño de una pasada a otra.
  *
  * Agrega a cada resumen `incendio` (los focos de ese sensor en el incendio elegido: es lo que se
  * reporta) y `horaIncendio` (la detección más nueva de ese sensor en ese incendio: es el `data_time`) y devuelve el detalle para mostrar y publicar. `enEspera` es el incendio más grande que
@@ -233,7 +252,8 @@ export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS
       const foco = { lat: Number(f.latitude), lon: Number(f.longitude), sensor: clave, fecha: "", dn: "" };
       todos.push(foco);
       const k = pixel(foco);
-      if (!vistas.has(k)) vistas.set(k, { dias: new Set(), pasadas: new Set(), ultima: 0 });
+      if (!vistas.has(k)) vistas.set(k, { dias: new Set(), pasadas: new Set(), horas: new Set(), ultima: 0 });
+      vistas.get(k).horas.add(horaDeFila(f));
       vistas.get(k).dias.add(String(f.acq_date));
       vistas.get(k).ultima = Math.max(vistas.get(k).ultima, horaDeFila(f));
       vistas.get(k).pasadas.add(`${clave}|${f.acq_date}|${f.acq_time}`);
@@ -245,13 +265,19 @@ export function contarPorCapas(datos, sensores, { mascara, suelo, diasMin = DIAS
     const ultima = Object.fromEntries(sensores.map((x) => [x, 0]));
     const dias = new Set();
     const pasadas = new Set();
+    // Por satélite: a qué hora vio cada píxel del grupo.
+    const porHora = Object.fromEntries(sensores.map((x) => [x, new Map()]));
     for (const f of grupo) {
-      conteo[f.sensor]++;
       const v = vistas.get(pixel(f));
+      for (const h of v.horas) {
+        if (!porHora[f.sensor].has(h)) porHora[f.sensor].set(h, new Set());
+        porHora[f.sensor].get(h).add(pixel(f));
+      }
       ultima[f.sensor] = Math.max(ultima[f.sensor], v.ultima);
       v.dias.forEach((d) => dias.add(d));
       v.pasadas.forEach((x) => pasadas.add(x));
     }
+    for (const x of sensores) conteo[x] = mayorPasada(porHora[x]);
     return {
       conteo,
       ultima,

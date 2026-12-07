@@ -19,6 +19,7 @@ Todo lo que hace falta para entender brasa, comprobarlo y ver hacia dónde va.
 | Saber por qué brasa no es un PSAV y de quién es el dinero | [`legal/POSICION-PSAV-Y-FONDOS.md`](legal/POSICION-PSAV-Y-FONDOS.md) |
 | Ver las medidas de seguridad y las revisiones del contrato | [`../SECURITY.md`](../SECURITY.md) y [`seguridad/`](seguridad/LEEME.md) |
 | Ver qué frena cada ataque | [`seguridad/MODELO-DE-AMENAZAS.md`](seguridad/MODELO-DE-AMENAZAS.md) |
+| Saber qué hacer si se roba una clave | [`seguridad/PLAN-DE-INCIDENTES.md`](seguridad/PLAN-DE-INCIDENTES.md) |
 
 ## Carpetas
 

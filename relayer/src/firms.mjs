@@ -1,5 +1,6 @@
 // Lectura de focos de calor de NASA FIRMS (CSV) y conteo por sensor.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,12 +50,24 @@ export const SENSORES = [
 ];
 export const SENSOR_EXTRA = { clave: "modis", nombre: "MODIS", archivo: "firms-modis-salta.csv", fuenteApi: "MODIS_NRT", publico: "modis-c6.1/csv/MODIS_C6_1_South_America_48h.csv" };
 
-export function parseCsv(texto) {
+/** Columnas de FIRMS que usa el conteo. Si la NASA cambia el formato y falta alguna, el oráculo se frena. */
+export const COLUMNAS_FIRMS = ["latitude", "longitude", "acq_date", "acq_time", "confidence"];
+
+/**
+ * Lee el CSV de FIRMS. FIRMS no usa comillas ni comas dentro de un valor: si aparece una comilla o una fila con
+ * otra cantidad de columnas, el formato cambió y es mejor frenar que contar mal sin avisar.
+ * `exigir`: columnas que tienen que estar en el encabezado (para los datos que llegan de la red).
+ */
+export function parseCsv(texto, exigir = []) {
   const lineas = texto.trim().split(/\r?\n/);
   if (lineas.length < 1 || lineas[0] === "") return [];
+  if (texto.includes('"')) throw new Error("CSV de FIRMS con comillas: el formato cambió, no se cuenta nada.");
   const cab = lineas[0].split(",");
-  return lineas.slice(1).map((l) => {
+  const faltan = exigir.filter((c) => !cab.includes(c));
+  if (faltan.length) throw new Error(`CSV de FIRMS sin las columnas ${faltan.join(", ")}: el formato cambió, no se cuenta nada.`);
+  return lineas.slice(1).map((l, n) => {
     const c = l.split(",");
+    if (c.length !== cab.length) throw new Error(`CSV de FIRMS: la fila ${n + 2} tiene ${c.length} columnas y el encabezado ${cab.length}. No se cuenta nada.`);
     return Object.fromEntries(cab.map((k, i) => [k, c[i]]));
   });
 }
@@ -85,6 +98,8 @@ export function nivelConfianza(f) {
 }
 
 export function cargarCsvLocal(ruta) {
+  // Las copias publicadas de un reporte van comprimidas (<archivo>.csv.gz): se leen igual.
+  if (!existsSync(ruta) && existsSync(`${ruta}.gz`)) return parseCsv(gunzipSync(readFileSync(`${ruta}.gz`)).toString("utf8"));
   return parseCsv(readFileSync(ruta, "utf8"));
 }
 
@@ -99,7 +114,7 @@ async function traer(url, ms, nombre) {
 
 /** Baja el CSV de la API de FIRMS (necesita MAP_KEY propia, gratis en firms.modaps.eosdis.nasa.gov/api/map_key). */
 export async function bajarFirms(fuenteApi, mapKey, dias = 2, bbox = BBOX) {
-  return parseCsv(await bajarFirmsTexto(fuenteApi, mapKey, dias, bbox));
+  return parseCsv(await bajarFirmsTexto(fuenteApi, mapKey, dias, bbox), COLUMNAS_FIRMS);
 }
 
 // dias = 2: con 1, FIRMS devuelve solo el día UTC en curso y de madrugada queda vacío (las pasadas de la tarde son del día anterior).

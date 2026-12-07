@@ -1,0 +1,68 @@
+# Vigía del contrato.
+#
+# Cada seis horas lee los eventos del contrato y abre un aviso por cada cambio de roles o de credenciales:
+# federación, claves de oráculo, destinatarios nuevos y asignación de cuarteles. Todos esos cambios tienen una
+# demora pública antes de valer; el aviso es para que alguien los mire dentro de esa demora.
+# Qué hacer con cada aviso: docs/seguridad/PLAN-DE-INCIDENTES.md
+#
+# Solo lee: no tiene claves ni firma nada.
+name: Vigía del contrato
+
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write # abrir los avisos
+
+concurrency:
+  group: vigia
+  cancel-in-progress: false
+
+jobs:
+  mirar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: relayer/package-lock.json
+      - run: npm ci
+        working-directory: relayer
+      - name: Leer los eventos sensibles
+        run: node src/vigia.mjs > "$RUNNER_TEMP/eventos.json"
+        working-directory: relayer
+      - name: Abrir un aviso por cada evento nuevo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          total=$(jq length "$RUNNER_TEMP/eventos.json")
+          echo "Eventos sensibles en la ventana: $total"
+          for i in $(seq 0 $((total - 1))); do
+            id=$(jq -r ".[$i].id" "$RUNNER_TEMP/eventos.json")
+            titulo="Vigía: $(jq -r ".[$i].titulo" "$RUNNER_TEMP/eventos.json") [$id]"
+            # Las ventanas se pisan a propósito: un evento ya avisado no se repite.
+            if [ "$(gh issue list --state all --search "\"[$id]\" in:title" --json number --jq length)" != "0" ]; then
+              continue
+            fi
+            {
+              echo "El contrato publicó un evento que cambia quién manda o quién cobra."
+              echo
+              echo "- Transacción: \`$(jq -r ".[$i].tx" "$RUNNER_TEMP/eventos.json")\`"
+              echo "- Fecha: $(jq -r ".[$i].fecha" "$RUNNER_TEMP/eventos.json")"
+              echo
+              echo '```json'
+              jq ".[$i]" "$RUNNER_TEMP/eventos.json"
+              echo '```'
+              echo
+              echo "Si alguien del equipo lo hizo, cerrar este aviso con un comentario que lo diga."
+              echo "Si nadie lo hizo, seguir docs/seguridad/PLAN-DE-INCIDENTES.md."
+            } > "$RUNNER_TEMP/cuerpo.md"
+            gh issue create --title "$titulo" --body-file "$RUNNER_TEMP/cuerpo.md"
+          done

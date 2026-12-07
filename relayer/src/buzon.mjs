@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AUTORES, comentarioDeFirma, firmaMasNueva, motivoParaEsperar } from "./buzon-lib.mjs";
+import { publicarDatos } from "./publicar-datos.mjs";
 import { despliegue, leerFirma } from "./stellar.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
@@ -81,6 +82,9 @@ function chequeos() {
     throw new Error(`El CLI gh no puede leer ${repo}: corré \`gh auth login\` con una cuenta que tenga acceso al repo.`);
 }
 
+/** Carpeta con los CSV de la última firma (ver archivo.mjs). */
+let copia = null;
+
 /** Firma con este oráculo. Devuelve el objeto de la firma o null si el oráculo se negó (por ejemplo, menos focos que el mínimo). */
 function firmar() {
   const archivo = join(relayer, `firma-oraculo${n}.json`);
@@ -88,6 +92,8 @@ function firmar() {
   const r = nodo(["src/index.mjs", "firmar", "--oraculo", String(n), origenDatos]);
   const salida = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => l.trim() && !/secret/i.test(l));
   log(salida.slice(-2).join(" | ") || "(sin salida)");
+  // `firmar` deja una copia de los CSV que usó; se publica si esta firma termina en una liberación.
+  copia = (salida.join("\n").match(/Copia de los datos de FIRMS: (.+?)  \(/) ?? [])[1] ?? copia;
   return existsSync(archivo) ? JSON.parse(readFileSync(archivo, "utf8")) : null;
 }
 
@@ -146,7 +152,13 @@ while (Date.now() < limite()) {
       const envio = intentarEnvio(mia, otra);
       if (envio) {
         const tmp = join(mkdtempSync(join(tmpdir(), "buzon-")), "c.md");
-        writeFileSync(tmp, `**Liberación enviada** con las dos firmas. Transacción: \`${envio.tx}\`\n${envio.enlace}`);
+        // Los datos con los que se firmó quedan publicados: sin ellos nadie puede rehacer la huella del reporte.
+        let datos = "";
+        if (copia) {
+          try { datos = `\nDatos de NASA FIRMS de este reporte: ${publicarDatos(copia, { repo })}`; }
+          catch (e) { log(`No pude publicar los datos (${String(e.message ?? e).slice(0, 160)}). Subilos a mano: node src/publicar-datos.mjs ${copia}`); }
+        }
+        writeFileSync(tmp, `**Liberación enviada** con las dos firmas. Transacción: \`${envio.tx}\`\n${envio.enlace}${datos}`);
         gh(["issue", "comment", issue, "-R", repo, "--body-file", tmp]);
         log(`Listo: liberación enviada (${envio.tx}).`);
         process.exit(0);

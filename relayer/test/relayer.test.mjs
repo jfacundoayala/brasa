@@ -1,10 +1,25 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseCsv, esAltaConfianza, dentroDeZona, nivelConfianza, resumir, cargarCsvLocal, BBOX, enPoligono, cruzarSensores, huellaPoligono } from "../src/firms.mjs";
+import { COLUMNAS_FIRMS, parseCsv, esAltaConfianza, dentroDeZona, nivelConfianza, resumir, cargarCsvLocal, BBOX, enPoligono, cruzarSensores, huellaPoligono } from "../src/firms.mjs";
 
 const muestras = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sample-data");
+
+test("parseCsv se frena si el formato de FIRMS cambió", () => {
+  // una fila con columnas de más o de menos
+  assert.throws(() => parseCsv("latitude,longitude,confidence\n-24.1,-64.2\n"), /columnas/);
+  assert.throws(() => parseCsv("latitude,longitude,confidence\n-24.1,-64.2,high,de más\n"), /columnas/);
+  // comillas: FIRMS no las usa
+  assert.throws(() => parseCsv('latitude,longitude,confidence\n-24.1,-64.2,"high"\n'), /comillas/);
+  // un encabezado sin una columna que el conteo necesita
+  assert.throws(() => parseCsv("lat,lon,confidence\n-24.1,-64.2,high\n", COLUMNAS_FIRMS), /latitude, longitude, acq_date, acq_time/);
+  // los datos guardados de la NASA pasan la misma revisión
+  for (const a of ["firms-viirs-noaa20-salta.csv", "firms-viirs-noaa21-salta.csv", "firms-modis-salta.csv"]) {
+    assert.ok(parseCsv(readFileSync(new URL(`../sample-data/${a}`, import.meta.url), "utf8"), COLUMNAS_FIRMS).length > 0);
+  }
+});
 
 test("parseCsv lee cabecera y filas", () => {
   const f = parseCsv("latitude,longitude,confidence\n-24.1,-64.2,high\n");
