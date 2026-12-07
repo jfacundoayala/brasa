@@ -40,6 +40,9 @@ export default function Links() {
     <main
       style={{
         minHeight: "100vh",
+        // La regla general de <main> lo limita a 1200 px: en pantallas anchas se veía el fondo oscuro a los costados.
+        maxWidth: "none",
+        boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
