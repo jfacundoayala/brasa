@@ -1,0 +1,62 @@
+# Pruebas automáticas: corren en cada pedido de integración y en cada cambio que entra a main.
+# Son las mismas que pide la plantilla del pedido de integración, para que no dependan de acordarse.
+name: Pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contrato:
+    name: Contrato (Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Instalar Rust
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: Pruebas del contrato
+        run: cargo test --locked --manifest-path stellar/Cargo.toml
+      - name: Clippy sin avisos
+        run: cargo clippy --locked --manifest-path stellar/Cargo.toml --all-targets -- -D warnings
+
+  oraculo:
+    name: Oráculo (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: relayer/package-lock.json
+      - run: npm ci
+        working-directory: relayer
+      - run: npm test
+        working-directory: relayer
+
+  web:
+    name: Web (tipos y compilación)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npx tsc --noEmit
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: Enlaces de la documentación
+        run: node .github/revisar-enlaces.mjs

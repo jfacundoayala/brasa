@@ -9,10 +9,29 @@ export const LLAMA_ADENTRO =
 export type Nivel = 1 | 2 | 3;
 export const GRAVEDAD: Record<Nivel, string> = { 1: "leve", 2: "medio", 3: "grave" };
 
-/** SVG de una llama como texto, para los marcadores del mapa (que piden HTML). */
-export function llamaHtml(px: number): string {
+const SVG = "http://www.w3.org/2000/svg";
+
+/** Una llama como nodo SVG, para los marcadores del mapa. Se arma pieza por pieza, sin pasar texto como HTML. */
+export function llamaNodo(px: number): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "14 0 72 96");
+  svg.setAttribute("width", String(Math.round(px * 0.75)));
+  svg.setAttribute("height", String(px));
+  svg.setAttribute("shape-rendering", "geometricPrecision");
+  svg.setAttribute("aria-hidden", "true");
   // Borde oscuro fino para que se lea sobre el mapa; sin sombras pesadas.
-  return `<svg viewBox="14 0 72 96" width="${Math.round(px * 0.75)}" height="${px}" shape-rendering="geometricPrecision" aria-hidden="true"><path d="${LLAMA_AFUERA}" fill="#FF5A1F" stroke="#1B1512" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/><path d="${LLAMA_ADENTRO}" fill="#FFB000"/></svg>`;
+  const afuera = document.createElementNS(SVG, "path");
+  afuera.setAttribute("d", LLAMA_AFUERA);
+  afuera.setAttribute("fill", "#FF5A1F");
+  afuera.setAttribute("stroke", "#1B1512");
+  afuera.setAttribute("stroke-width", "5");
+  afuera.setAttribute("stroke-linejoin", "round");
+  afuera.setAttribute("paint-order", "stroke");
+  const adentro = document.createElementNS(SVG, "path");
+  adentro.setAttribute("d", LLAMA_ADENTRO);
+  adentro.setAttribute("fill", "#FFB000");
+  svg.append(afuera, adentro);
+  return svg;
 }
 
 function Llama({ px, encendida }: { px: number; encendida: boolean }) {

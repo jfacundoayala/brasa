@@ -14,7 +14,12 @@ const DATOS = [
 const DEV = process.env.NODE_ENV !== "production";
 const CSP = [
   "default-src 'self'",
+  // Next escribe scripts en línea en las páginas ya generadas, por eso 'unsafe-inline' sigue acá.
+  // Sacarlo exige una clave distinta por visita, y eso obliga a generar cada página en el servidor.
   `script-src 'self' 'unsafe-inline'${DEV ? " 'unsafe-eval'" : ""}`,
+  // Lo que sí se cierra: los manejadores escritos dentro de una etiqueta (onerror=, onclick=). Es el camino
+  // por el que un dato externo dibujado en la página podría ejecutar código.
+  "script-src-attr 'none'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://stellar.creit.tech", // íconos de las billeteras de Stellar
   "font-src 'self' data:",

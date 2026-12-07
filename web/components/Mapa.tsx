@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as MlMap, Marker, StyleSpecification } from "maplibre-gl";
 import type { Aviso } from "@/lib/goes";
 import { NIVEL_COLOR, type Focos, type Sensor } from "@/lib/chain";
-import { GRAVEDAD, llamaHtml } from "./Llamas";
+import { GRAVEDAD, llamaNodo } from "./Llamas";
 // El CSS del mapa viaja con el mapa, no con todas las páginas.
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -180,7 +180,7 @@ export default function Mapa({ focos, seleccionado, onFoco, onIncendio, onZona, 
 
       // Incendios: la llama del logo, tantas como el nivel (1 leve, 2 medio, 3 grave). Brillan y titilan.
       (focos.incendios ?? []).forEach((x, i) => {
-        // `nivel` viene de un archivo que se baja de la red y termina en innerHTML: acá solo puede ser 1, 2 o 3.
+        // `nivel` viene de un archivo que se baja de la red: acá solo puede ser 1, 2 o 3.
         if (x.nivel !== 1 && x.nivel !== 2 && x.nivel !== 3) return;
         const alto = 20 + x.nivel * 3;
         const color = NIVEL_COLOR[x.nivel];
@@ -191,7 +191,13 @@ export default function Mapa({ focos, seleccionado, onFoco, onIncendio, onZona, 
         nodo.title = `Incendio ${x.id}: nivel ${x.nivel} de 3 (${GRAVEDAD[x.nivel]}), ~${x.areaHa} ha`;
         nodo.setAttribute("aria-label", nodo.title);
         const marca = sel.current === i ? " elegido" : "";
-        nodo.innerHTML = `<span class="fuego n${x.nivel}${marca}" style="--c:${color}" aria-hidden="true">${Array.from({ length: x.nivel }, () => llamaHtml(alto)).join("")}</span>`;
+        // El marcador se arma con nodos, nunca con texto interpretado como HTML.
+        const llamas = document.createElement("span");
+        llamas.className = `fuego n${x.nivel}${marca}`;
+        llamas.style.setProperty("--c", color);
+        llamas.setAttribute("aria-hidden", "true");
+        for (let k = 0; k < x.nivel; k++) llamas.append(llamaNodo(alto));
+        nodo.append(llamas);
         nodo.addEventListener("click", (ev) => {
           ev.stopPropagation();
           cb.current.onIncendio(i);
