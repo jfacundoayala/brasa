@@ -7,7 +7,7 @@ Todo lo que hace falta para entender brasa, comprobarlo y ver hacia dónde va.
 | Necesitás… | Leé |
 |---|---|
 | Entender brasa en 2 minutos | [`presentacion/ONE-PAGER.md`](presentacion/ONE-PAGER.md) y el deck en [`presentacion/`](presentacion/LEEME.md) |
-| Recorrer la demo y ver las respuestas a las preguntas difíciles | [`DEMO.md`](DEMO.md) |
+| Recorrer la demo y ver las preguntas frecuentes | [`DEMO.md`](DEMO.md) |
 | Ver cómo validamos el problema con bomberos | [`producto/VALIDACION-BOMBEROS.md`](producto/VALIDACION-BOMBEROS.md) |
 | Saber de dónde sale cada número | [`producto/FORMULA-BRASA.md`](producto/FORMULA-BRASA.md) y [`producto/DATOS-REALES-SALTA.md`](producto/DATOS-REALES-SALTA.md) |
 | Saber cómo se separa un incendio de otro foco de calor | [`producto/FOCOS-QUE-NO-SON-INCENDIOS.md`](producto/FOCOS-QUE-NO-SON-INCENDIOS.md) |
@@ -34,9 +34,9 @@ Todo lo que hace falta para entender brasa, comprobarlo y ver hacia dónde va.
 
 Fuera de `docs/`: [`relayer/sample-data/`](../relayer/sample-data/LEEME.md) tiene los datos de la NASA para repetir las pruebas.
 
-## Cómo trabajamos
+## Cómo contribuir
 
 - Cada cambio entra por pull request.
-- Cada uno usa sus propias billeteras de prueba en su `.env.local`, que no se sube.
+- Las billeteras de prueba van en `.env.local`, que no se sube.
 - El hook que frena claves privadas se activa con `git config core.hooksPath .githooks`.
 - Antes de unir un cambio, desde la raíz: `npm test` (oráculo y contrato de Stellar) y `npm run enlaces`.

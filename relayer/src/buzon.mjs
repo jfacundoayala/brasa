@@ -1,12 +1,12 @@
 // Buzón de firmas: cada oráculo firma solo en su máquina y deja la firma en una issue de GitHub;
 // el que tiene --enviar junta las dos y manda la liberación. Así nadie tiene que esperar al otro.
 //
-//   node src/buzon.mjs --oraculo 0 --issue 58                 (Facundo: firma y publica)
-//   node src/buzon.mjs --oraculo 1 --issue 58 --enviar        (Gastón: firma, publica y envía el par)
+//   node src/buzon.mjs --oraculo 0 --issue 58                 (oráculo 0: firma y publica)
+//   node src/buzon.mjs --oraculo 1 --issue 58 --enviar        (oráculo 1: firma, publica y envía el par)
 //
 // Opciones: --cada <minutos> (20) · --hasta <HH:MM, hora argentina> (19:30) · --siempre (no corta nunca) · --repo <dueño/nombre>
 //           Con --siempre queda como firma automática: cada operador lo deja corriendo y firma solo cuando hay dato nuevo.
-//           --autores <login1,login2> (cuentas de GitHub cuyas firmas se aceptan; por defecto, las del equipo)
+//           --autores <login1,login2> (cuentas de GitHub cuyas firmas se aceptan; por defecto, las de AUTORES en buzon-lib.mjs)
 //
 // Qué viaja por la issue: solo el archivo de firma (el reporte y la autorización del oráculo). No tiene claves.
 // El contrato acepta las dos firmas con hasta 3 h de diferencia (MAX_REPORT_SPREAD) y de no más de 6 h.

@@ -1,33 +1,33 @@
-# Demo guiada y preguntas difíciles
+# Demo guiada y preguntas frecuentes
 
-Para recorrer brasa en 3 minutos y comprobar cada cosa que se muestra. Corre en la red de prueba de Stellar, con USDC de prueba y datos reales de la NASA.
+Para recorrer brasa y comprobar cada cosa que se muestra. Corre en la red de prueba de Stellar, con USDC de prueba y datos reales de la NASA.
 
-## Recorrido (3 minutos)
+## Recorrido
 
-| Tiempo | Pantalla | Qué se ve | Cómo comprobarlo |
+| Paso | Pantalla | Qué se ve | Cómo comprobarlo |
 |---|---|---|---|
-| 0:00–0:25 | Portada de [brasafund.vercel.app](https://brasafund.vercel.app) | La Tierra con los dos satélites de la NASA en órbita y la frase del producto | [`web/lib/orbita.ts`](../web/lib/orbita.ts): órbitas calculadas con los elementos públicos de NOAA-20 y NOAA-21 |
-| 0:25–0:50 | Las cuatro herramientas | Detecta, calcula, envía y deja todo trazable | [`README.md`](../README.md#cómo-funciona) |
-| 0:50–1:20 | Mapa | Los focos del día que confirmaron los dos satélites (VIIRS NOAA-20 y NOAA-21) | NASA FIRMS, misma fecha y zona |
-| 1:20–1:40 | Un incendio | La meta: `focos × 14 ha × 400 USD`, con la fuente de cada número | [`FORMULA-BRASA.md`](producto/FORMULA-BRASA.md) |
-| 1:40–2:00 | Donar | Una donación en la red de prueba, con una sola firma y la comisión visible antes de confirmar | [El contrato en el explorador](https://stellar.expert/explorer/testnet/contract/CAE23TYOONXIZEHOYY4GZARITWVOFQBENRWHK7MCFM4Q7NRUJSVGVQR6) |
-| 2:00–2:30 | Explorador | El pago de punta a punta del 19/11: 280 USDC al cuartel y a la asistencia | [Comprobante](https://stellar.expert/explorer/testnet/tx/9789094c217e84c3aeb28836751057e77f98bc36a7056af1fd72b3fc445dd532) |
-| 2:30–3:00 | Terminal | El oráculo baja los focos del día y muestra el conteo capa por capa, sin enviar nada | [`README.md`](../README.md#seis-capas-para-no-pagar-un-fuego-falso) |
+| 1 | Portada de [brasafund.vercel.app](https://brasafund.vercel.app) | La Tierra con los dos satélites de la NASA en órbita y la frase del producto | [`web/lib/orbita.ts`](../web/lib/orbita.ts): órbitas calculadas con los elementos públicos de NOAA-20 y NOAA-21 |
+| 2 | Las cuatro herramientas | Detecta, calcula, envía y deja todo trazable | [`README.md`](../README.md#qué-hace) |
+| 3 | Mapa | Los focos del día que confirmaron los dos satélites (VIIRS NOAA-20 y NOAA-21) | NASA FIRMS, misma fecha y zona |
+| 4 | Un incendio | La meta: `focos × 14 ha × 400 USD`, con la fuente de cada número | [`FORMULA-BRASA.md`](producto/FORMULA-BRASA.md) |
+| 5 | Donar | Una donación en la red de prueba, con una sola firma y la comisión visible antes de confirmar | [El contrato en el explorador](https://stellar.expert/explorer/testnet/contract/CAE23TYOONXIZEHOYY4GZARITWVOFQBENRWHK7MCFM4Q7NRUJSVGVQR6) |
+| 6 | Explorador | El pago de punta a punta del 19/11: 280 USDC al cuartel y a la asistencia | [Comprobante](https://stellar.expert/explorer/testnet/tx/9789094c217e84c3aeb28836751057e77f98bc36a7056af1fd72b3fc445dd532) |
+| 7 | Terminal | El oráculo baja los focos del día y muestra el conteo capa por capa, sin enviar nada | [`README.md`](../README.md#seis-capas-para-no-pagar-un-fuego-falso) |
 
 ```bash
 cd relayer && npm ci
 node src/index.mjs reportar --publico --simular
 ```
 
-**Si falla la red:** el video ([youtu.be/Kv2nUGe9D3A](https://youtu.be/Kv2nUGe9D3A)) muestra el recorrido con la primera versión, y los tests del oráculo corren con los datos guardados en el repo.
+**Sin conexión:** el video ([youtu.be/Kv2nUGe9D3A](https://youtu.be/Kv2nUGe9D3A)) muestra el recorrido con la primera versión, y los tests del oráculo corren con los datos guardados en el repo.
 
-## Preguntas difíciles
+## Preguntas frecuentes
 
 **¿Por qué no una base de datos común?**
-Quien administra una base de datos puede cambiar la regla o mover el dinero, y el donante tiene que creerle. En brasa, la regla está en un contrato público que no tiene función de retiro, tampoco para el equipo. Cada movimiento es público.
+Quien administra una base de datos puede cambiar la regla o mover el dinero, y el donante tiene que creerle. En brasa, la regla está en un contrato público que no tiene función de retiro, tampoco para quienes hicieron brasa. Cada movimiento es público.
 *Prueba:* [`stellar/contracts/brasa-fund/src/lib.rs`](../stellar/contracts/brasa-fund/src/lib.rs): el dinero sale solo por `report_fire`, hacia destinatarios acreditados.
 
-**Los oráculos los opera el equipo: ¿no pueden mentir?**
+**Hoy los oráculos los operan los autores de brasa: ¿no pueden mentir?**
 Cada pago necesita dos reportes, uno por satélite, autorizados por dos cuentas distintas. Además hay un mínimo de focos, la meta funciona como techo y hay una espera entre pagos. Cada pago guarda la huella del dato de la NASA, así que un dato falso se puede detectar después. El paso siguiente es un oráculo para la federación de bomberos y otro para un operador externo. El contrato ya permite rotarlos sin mover el fondo.
 *Prueba:* [`stellar/README.md`](../stellar/README.md).
 
@@ -49,7 +49,7 @@ La federación de bomberos. Los satélites dicen dónde hay fuego, y la federaci
 Paga la detección con satélites, el cálculo de cuánto hace falta, el seguimiento de cada dólar y la difusión. Se ve antes de donar, el donante puede cubrirla para que llegue el 100 %, y 5 % es el tope fijo del contrato.
 
 **¿Son un proveedor de activos virtuales (PSAV)?**
-No. La plataforma no cambia, no custodia ni transfiere el dinero de nadie: el donante dona desde su billetera y el contrato reparte según una regla pública. El equipo de brasa cobra solo la comisión por el servicio.
+No. La plataforma no cambia, no custodia ni transfiere el dinero de nadie: el donante dona desde su billetera y el contrato reparte según una regla pública. brasa cobra solo la comisión por el servicio.
 *Prueba:* [`POSICION-PSAV-Y-FONDOS.md`](legal/POSICION-PSAV-Y-FONDOS.md).
 
 **¿Sirve solo para Salta?**

@@ -3,7 +3,7 @@
 //
 //   cd avalanche && node scripts/generar-wallets.mjs [oraculo0|oraculo1|todas]
 //
-// Cada persona corre esto en SU máquina: no se comparten claves. Facundo opera el oráculo 0 y Gastón el oráculo 1.
+// Cada persona corre esto en SU máquina: no se comparten claves. Una persona opera el oráculo 0 y otra el oráculo 1.
 import { Wallet } from "ethers";
 import { existsSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -35,6 +35,6 @@ writeFileSync(destino, lineas.join("\n") + "\n", { mode: 0o600 });
 
 console.log("Listo. Claves guardadas en .env.local (ignorado por git). Direcciones públicas:");
 console.log("  Deployer (cargarla con AVAX):", d.address);
-console.log("  Oráculo 0:", o0.address, modo === "oraculo1" ? "(sin clave acá: la tiene Facundo)" : "");
-console.log("  Oráculo 1:", o1.address, modo === "oraculo0" ? "(sin clave acá: la tiene Gastón)" : "");
+console.log("  Oráculo 0:", o0.address, modo === "oraculo1" ? "(sin clave acá: la tiene quien opera el oráculo 0)" : "");
+console.log("  Oráculo 1:", o1.address, modo === "oraculo0" ? "(sin clave acá: la tiene quien opera el oráculo 1)" : "");
 console.log("Cuando los dos oráculos estén en máquinas distintas, cada uno pasa SOLO su dirección pública al otro y se completan ORACLE0_ADDRESS/ORACLE1_ADDRESS.");
