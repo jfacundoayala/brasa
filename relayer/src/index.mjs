@@ -25,7 +25,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BBOX, POLIGONO_SALTA, SENSORES, SENSOR_EXTRA, bajarFirmsTexto, bajarFirmsPublicoTexto, parseCsv, cargarCsvLocal, nivelConfianza, resumir, cruzarSensores, huellaPoligono } from "./firms.mjs";
 import { agruparIncendios } from "./incendios.mjs";
-import { cargarMapas, contarPorCapas } from "./capas.mjs";
+import { cargarMapas, contarPorCapas, idIncendio } from "./capas.mjs";
 import { autorizarReporte, despliegue, enviarAutorizados, enviarReportes, fraseDeRed, ledgerDeVencimiento, leerFirma, leerOraculo, leerZona } from "./stellar.mjs";
 import { guardarDatosDelReporte, sello } from "./archivo.mjs";
 import { decodificarReportFire, verificarReportes } from "./verificar.mjs";
@@ -174,7 +174,8 @@ async function zonaConPoligono(dep) {
 /** El reporte de un sensor con los datos de esta corrida. */
 function armarReporte(dep, s, r, polygonHash, ahora) {
   // La hora del dato es la de la detección más nueva de este satélite DENTRO del incendio elegido (ver capas.mjs).
-  return { zoneId: dep.zona.id, polygonHash, sensor: s.id, hotspots: r.incendio, observedAt: ahora, dataTime: Math.min(r.horaIncendio, ahora), dataHash: r.dataHash, nombre: s.nombre, ultima: r.horaIncendio };
+  const incidentId = dep.version >= 4 && capas?.incendio ? idIncendio(dep.zona.id, capas.incendio.lat, capas.incendio.lon) : undefined;
+  return { zoneId: dep.zona.id, polygonHash, sensor: s.id, hotspots: r.incendio, observedAt: ahora, dataTime: Math.min(r.horaIncendio, ahora), dataHash: r.dataHash, ...(incidentId && { incidentId }), nombre: s.nombre, ultima: r.horaIncendio };
 }
 
 function chequearFrescura(r, ahora, verbo) {

@@ -64,6 +64,11 @@ Cada fila es un hallazgo de la revisión, su arreglo y la prueba que lo comprueb
 | Se podía juntar lo que un satélite vio hoy con lo que el otro vio ayer | Los datos de los dos satélites no pueden diferir más de 3 horas | `los_dos_datos_tienen_que_ser_de_la_misma_pasada` |
 | Un reporte sobre una zona sin saldo gastaba las firmas y publicaba un evento vacío | Se rechaza entero; las firmas siguen sirviendo | `zona_sin_fondos_rechaza_el_reporte_sin_evento_ni_espera` |
 | El USDC mandado directo al contrato quedaba trabado | Cualquiera puede anotarlo en una zona con `sync_surplus`; no saca nada del contrato | `el_usdc_mandado_directo_al_contrato_se_anota_en_una_zona`, `con_dos_zonas_el_sobrante_no_toma_saldo_de_la_otra` |
+| Un pago que no le llegaba a un destinatario volvía al fondo y no se podía reintentar | Queda a su nombre y lo cobra con `claim` cuando puede recibir. Si le dan de baja la credencial, vuelve a la zona | `un_pago_que_no_llega_queda_a_cobrar_y_no_frena_al_resto`, `lo_que_quedo_a_cobrar_de_una_credencial_dada_de_baja_vuelve_a_la_zona` |
+| Los dos reportes no estaban atados al mismo incendio | El reporte lleva un identificador del incendio y el contrato exige que coincidan | `los_dos_reportes_tienen_que_ser_del_mismo_incendio` |
+| Una donación mínima justo antes del reporte gastaba la espera con un pago ínfimo | Si la zona no cubre el 10 % de lo que corresponde, no se paga y no se gasta la espera | `una_zona_casi_vacia_no_paga_ni_gasta_la_espera` |
+| Nadie fuera de la federación podía frenar un cambio sospechoso | Un guardián que solo cancela propuestas y da de baja credenciales. No mueve nada y no puede ser la federación | `el_guardian_frena_pero_no_manda`, `solo_el_guardian_veta_y_no_puede_ser_la_federacion` |
+| Si la tesorería no podía recibir, la donación directa fallaba | Llega sin comisión. Un donante al que no le alcanza para la comisión no dona | `donar_directo_con_la_tesoreria_bloqueada_llega_sin_comision` |
 
 Los arreglos del contrato valen para el próximo despliegue. El contrato que hoy está en la red de prueba no se puede cambiar.
 
@@ -81,19 +86,16 @@ Quedan abiertos y dependen de decisiones del equipo: quién tiene la clave de la
 
 Detalle del v3: [`../tecnico/CONTRATO-V3.md`](../tecnico/CONTRATO-V3.md).
 
-## Reformas pendientes del contrato
+## Reformas que no se hicieron
 
-Salieron de la misma revisión. Cada una cambia cómo funciona el fondo, así que antes de escribirla hay que decidir el diseño.
+Salieron de la misma revisión y se dejaron afuera a propósito.
 
-| Reforma | Qué resuelve | Qué hay que decidir |
-|---|---|---|
-| Que cada destinatario retire lo suyo | Un pago que falla en parte ya no gasta la espera; el pago deja de depender del límite de la red | Qué pasa con lo anotado de una credencial dada de baja |
-| Identificador del incendio en el reporte, con la espera por incendio y no por zona | Los dos reportes quedan atados al mismo incendio; un segundo incendio en la provincia no espera al primero | Cómo se define el identificador para que los dos oráculos lleguen al mismo sin coordinarse |
-| Un piso para el pago | Un pago mínimo no gasta la espera justo antes de una donación grande | El piso: un monto fijo por zona o una parte de la meta |
-| Un rol que solo pueda cancelar | Otra organización puede frenar una credencial o una rotación sospechosa sin poder mover nada | Quién lo ocupa |
-| Un tope por destinatario cada 30 días y una demora para cambiar la asignación de cuarteles | Limita el daño de una billetera mal acreditada | Los valores; la demora atrasa la asignación en un incendio real |
-| Un destino final si una zona queda abandonada | El saldo no queda trabado si la federación deja de actuar | El destino, que se fija al crear la zona |
-| Comisión de la donación directa | Si la tesorería no puede recibir, hoy la donación directa falla | Si el dinero pasa por el contrato o la comisión se puede saltear |
+| Reforma | Por qué no |
+|---|---|
+| Un destino final para el saldo de una zona abandonada | Sería una forma de sacar dinero del contrato hacia una cuenta elegida por la federación. El contrato no tiene ninguna, y esa es su regla principal |
+| Un tope por destinatario cada 30 días | El valor tiene que salir de cuánto cobra un cuartel en un incendio largo. Sin ese dato, un tope inventado frenaría ayuda legítima |
+| Una demora para cambiar la asignación de cuarteles | Atrasa el pago en un incendio real. La protección ya está en la demora de las credenciales: solo se asigna a un cuartel acreditado hace más de dos días |
+| La espera entre pagos por incendio en vez de por zona | Un incendio que crece cambia de celda y de identificador: cobraría de nuevo sin esperar |
 
 Fuera del contrato, la federación tiene que ser una cuenta de Stellar con varias firmas antes de manejar dinero real.
 

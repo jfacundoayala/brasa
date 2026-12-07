@@ -97,8 +97,12 @@ El contrato vigente y sus cuentas están en [`DIRECCIONES.md`](DIRECCIONES.md). 
      --usdc <contrato del USDC> --treasury <tesorería> \
      --fee_bps 500 --min_donation 10000000 \
      --federation <federación> --oracle0 <oráculo NOAA-20> --oracle1 <oráculo NOAA-21> \
-     --recipient_delay 172800 --oracle_delay 172800
+     --recipient_delay 172800 --oracle_delay 172800 \
+     --guardian <guardián>
    ```
+
+   El guardián es una cuenta distinta de la federación. Solo puede frenar: cancela propuestas y da de baja credenciales.
+   Después de desplegar, en el archivo de despliegue va `"version": 4`: así el oráculo sabe que el reporte lleva el identificador del incendio.
 
 4. Crear la zona, con la cuenta de la federación. `zone_id` es el SHA-256 del nombre (`salta`) y `polygon_hash` es el que muestra `node src/index.mjs verificar-hash`, sin el `0x`. Después no se pueden cambiar.
 

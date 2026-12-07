@@ -202,6 +202,20 @@ export function horaDeFila(f) {
   return Number.isFinite(t) ? Math.floor(t / 1000) : 0;
 }
 
+/** Lado de la celda que identifica un incendio, en grados (unos 11 km). */
+export const CELDA_INCENDIO = 0.1;
+
+/**
+ * Identificador del incendio que va en el reporte: la huella de la zona y de la celda de 0,1° donde cae el
+ * centro del incendio. Cada oráculo lo calcula por su cuenta; el contrato exige que los dos lleguen al mismo.
+ * Si el centro cae justo en el borde de una celda y los oráculos bajaron los datos en momentos distintos,
+ * pueden no coincidir: ese pago espera a la corrida siguiente.
+ */
+export function idIncendio(zonaId, lat, lon) {
+  const celda = `${indice(lat, CELDA_INCENDIO)},${indice(lon, CELDA_INCENDIO)}`;
+  return createHash("sha256").update(`brasa-incendio|${String(zonaId).replace(/^0x/, "").toLowerCase()}|${celda}`).digest("hex");
+}
+
 /** Capa 6, persistencia: el incendio tiene que verse en al menos estos días (UTC) distintos. */
 export const DIAS_MINIMOS = 2;
 

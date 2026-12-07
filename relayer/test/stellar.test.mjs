@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
+import { idIncendio } from "../src/capas.mjs";
 import { MAX_FOCOS, esperarTransaccion, autorizarReporte, despliegue, errorDelContrato, invocacionDeReporte, leerFirma, reporteDeScVal, reporteScVal } from "../src/stellar.mjs";
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -26,6 +27,31 @@ test("el despliegue de la web y el del oráculo se leen igual", () => {
 test("el reporte va y vuelve del formato del contrato sin cambiar", () => {
   const r = reporte({ dataHash: "0x" + "AB".repeat(32) });
   assert.deepEqual(reporteDeScVal(reporteScVal(r)), { ...r, dataHash: "ab".repeat(32) });
+});
+
+test("desde la versión 4 el reporte lleva el identificador del incendio, y la firma lo cubre", async () => {
+  const incidentId = idIncendio(dep.zona.id, -24.63, -64.52);
+  const r = reporte({ incidentId });
+  assert.deepEqual(reporteDeScVal(reporteScVal(r)), r);
+  // Un contrato anterior no conoce el campo: sin identificador, el reporte queda como antes.
+  assert.equal("incidentId" in reporteDeScVal(reporteScVal(reporte())), false);
+  assert.equal(despliegue({ red: "testnet", rpc: dep.rpc, contrato: dep.contrato, zona: { id: dep.zona.id }, version: 4 }).version, 4);
+  assert.equal(dep.version, 3);
+  const f = await autorizarReporte(dep, r, Keypair.random().secret(), 5_000_000);
+  assert.equal(f.reporte.incidentId, incidentId);
+  leerFirma(dep, f);
+  // Cambiar el incendio después de firmar invalida la firma.
+  assert.throws(() => leerFirma(dep, { ...f, reporte: { ...f.reporte, incidentId: idIncendio(dep.zona.id, -23.1, -64.5) } }), /no corresponde al reporte/);
+});
+
+test("el identificador del incendio es el mismo para dos centros de la misma celda y cambia con la celda o la zona", () => {
+  const id = idIncendio(dep.zona.id, -24.63, -64.52);
+  assert.match(id, /^[0-9a-f]{64}$/);
+  // Dos oráculos que bajaron los datos con minutos de diferencia calculan centros apenas distintos.
+  assert.equal(idIncendio("0x" + dep.zona.id.toUpperCase(), -24.6041, -64.5907), id);
+  assert.notEqual(idIncendio(dep.zona.id, -24.73, -64.52), id);
+  assert.notEqual(idIncendio(dep.zona.id, -24.63, -64.42), id);
+  assert.notEqual(idIncendio("11".repeat(32), -24.63, -64.52), id);
 });
 
 test("la autorización de un oráculo es para su reporte y nada más, y se recupera al firmante correcto", async () => {
