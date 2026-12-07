@@ -32,12 +32,14 @@ const ERRORES = {
   7: "BelowMinDonation", 8: "BadReports", 9: "StaleReport", 10: "ReportsTooFarApart", 11: "NotEnoughHotspots",
   12: "CooldownActive", 13: "NotYetActive", 14: "WrongPolygon", 15: "NoResponders", 16: "NothingPending",
   17: "ProposalExpired", 18: "RotationInProgress", 19: "NotInitialized",
+  20: "NothingToRelease", 21: "NoSurplus",
 };
 const AYUDA = {
   NoResponders: "la federación todavía no asignó cuarteles a este incendio, o la asignación venció (set_responders)",
   CooldownActive: "todavía no pasó la espera entre pagos de la zona",
   StaleReport: "un reporte o su dato es demasiado viejo, o ese dato ya se usó en un pago",
-  ReportsTooFarApart: "los dos reportes tienen más de 3 h de diferencia",
+  ReportsTooFarApart: "los dos reportes, o los datos de los dos satélites, tienen más de 3 h de diferencia",
+  NothingToRelease: "la zona no tiene saldo: las firmas siguen sirviendo si entra una donación antes de que venzan",
   NotEnoughHotspots: "el incendio no llega al mínimo de focos de la zona",
   WrongPolygon: "el polígono del reporte no es el de la zona",
   BadReports: "los reportes no son uno por satélite, o son de otra zona",

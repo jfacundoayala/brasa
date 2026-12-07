@@ -87,7 +87,7 @@ El contrato vigente y sus cuentas están en [`DIRECCIONES.md`](DIRECCIONES.md). 
    stellar keys generate federacion --network testnet --fund
    ```
 
-3. Desplegar. Los argumentos después de `--` son los del constructor: la comisión en puntos básicos (500 como máximo), la donación mínima y las dos demoras en segundos (entre 1 hora y 30 días).
+3. Desplegar. Los argumentos después de `--` son los del constructor: la comisión en puntos básicos (500 como máximo), la donación mínima y las dos demoras en segundos (entre 2 días y 30 días).
 
    ```bash
    stellar contract deploy \
@@ -97,7 +97,7 @@ El contrato vigente y sus cuentas están en [`DIRECCIONES.md`](DIRECCIONES.md). 
      --usdc <contrato del USDC> --treasury <tesorería> \
      --fee_bps 500 --min_donation 10000000 \
      --federation <federación> --oracle0 <oráculo NOAA-20> --oracle1 <oráculo NOAA-21> \
-     --recipient_delay 3600 --oracle_delay 3600
+     --recipient_delay 172800 --oracle_delay 172800
    ```
 
 4. Crear la zona, con la cuenta de la federación. `zone_id` es el SHA-256 del nombre (`salta`) y `polygon_hash` es el que muestra `node src/index.mjs verificar-hash`, sin el `0x`. Después no se pueden cambiar.

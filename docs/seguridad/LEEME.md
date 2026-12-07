@@ -59,6 +59,11 @@ Cada fila es un hallazgo de la revisión, su arreglo y la prueba que lo comprueb
 | Una billetera podía tener varias credenciales y cobrar varias veces | Una billetera, una credencial por zona | `credenciales_alta_tope_y_baja` |
 | Si la tesorería no podía recibir, ninguna donación entraba | El donante paga el total y la comisión que no puede salir se queda en la zona | `si_la_tesoreria_no_puede_recibir_la_donacion_entra_sin_comision`, `un_donante_sin_saldo_para_la_comision_no_dona` |
 | Un incendio grande ya apagado tapaba a uno activo y frenaba su pago | Solo cuenta un incendio que los dos satélites vieron en las últimas 24 horas | "un incendio grande ya apagado no tapa a uno activo más chico" |
+| Con la clave de la federación robada se podía acreditar una billetera propia o cambiar los dos oráculos en pocas horas | El piso de las dos demoras sube de 1 hora a 2 días | `las_demoras_tienen_piso_y_techo` |
+| El traspaso de la federación valía en el momento de aceptarlo | Se puede aceptar recién a los 7 días, y hasta entonces la federación actual lo cancela | `traspaso_de_federacion_en_dos_pasos`, `un_traspaso_de_federacion_vence` |
+| Se podía juntar lo que un satélite vio hoy con lo que el otro vio ayer | Los datos de los dos satélites no pueden diferir más de 3 horas | `los_dos_datos_tienen_que_ser_de_la_misma_pasada` |
+| Un reporte sobre una zona sin saldo gastaba las firmas y publicaba un evento vacío | Se rechaza entero; las firmas siguen sirviendo | `zona_sin_fondos_rechaza_el_reporte_sin_evento_ni_espera` |
+| El USDC mandado directo al contrato quedaba trabado | Cualquiera puede anotarlo en una zona con `sync_surplus`; no saca nada del contrato | `el_usdc_mandado_directo_al_contrato_se_anota_en_una_zona`, `con_dos_zonas_el_sobrante_no_toma_saldo_de_la_otra` |
 
 Los arreglos del contrato valen para el próximo despliegue. El contrato que hoy está en la red de prueba no se puede cambiar.
 
@@ -75,6 +80,22 @@ Quedan abiertos y dependen de decisiones del equipo: quién tiene la clave de la
 | Si no se pudo pagar nada, no se gasta ni la espera ni el dato | "si no se pudo pagar nada, no se gastan ni el cooldown ni el dato" |
 
 Detalle del v3: [`../tecnico/CONTRATO-V3.md`](../tecnico/CONTRATO-V3.md).
+
+## Reformas pendientes del contrato
+
+Salieron de la misma revisión. Cada una cambia cómo funciona el fondo, así que antes de escribirla hay que decidir el diseño.
+
+| Reforma | Qué resuelve | Qué hay que decidir |
+|---|---|---|
+| Que cada destinatario retire lo suyo | Un pago que falla en parte ya no gasta la espera; el pago deja de depender del límite de la red | Qué pasa con lo anotado de una credencial dada de baja |
+| Identificador del incendio en el reporte, con la espera por incendio y no por zona | Los dos reportes quedan atados al mismo incendio; un segundo incendio en la provincia no espera al primero | Cómo se define el identificador para que los dos oráculos lleguen al mismo sin coordinarse |
+| Un piso para el pago | Un pago mínimo no gasta la espera justo antes de una donación grande | El piso: un monto fijo por zona o una parte de la meta |
+| Un rol que solo pueda cancelar | Otra organización puede frenar una credencial o una rotación sospechosa sin poder mover nada | Quién lo ocupa |
+| Un tope por destinatario cada 30 días y una demora para cambiar la asignación de cuarteles | Limita el daño de una billetera mal acreditada | Los valores; la demora atrasa la asignación en un incendio real |
+| Un destino final si una zona queda abandonada | El saldo no queda trabado si la federación deja de actuar | El destino, que se fija al crear la zona |
+| Comisión de la donación directa | Si la tesorería no puede recibir, hoy la donación directa falla | Si el dinero pasa por el contrato o la comisión se puede saltear |
+
+Fuera del contrato, la federación tiene que ser una cuenta de Stellar con varias firmas antes de manejar dinero real.
 
 ## Paso siguiente
 

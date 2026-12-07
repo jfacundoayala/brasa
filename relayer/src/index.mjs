@@ -35,6 +35,7 @@ const raiz = resolve(aqui, "..", "..");
 
 const MAX_DATA_AGE = 24 * 3600; // igual que en el contrato
 const MAX_REPORT_SPREAD = 3 * 3600;
+const MAX_DATA_SPREAD = 3 * 3600; // igual que en el contrato: los dos datos tienen que ser de la misma pasada
 
 const args = process.argv.slice(2);
 const orden = args[0];
@@ -255,6 +256,9 @@ async function enviar() {
   if (pares[0].f.reporte.sensor === pares[1].f.reporte.sensor) throw new Error("Las dos firmas son del mismo sensor: hacen falta sensores distintos.");
   if (Math.abs(pares[0].f.reporte.observedAt - pares[1].f.reporte.observedAt) > MAX_REPORT_SPREAD) {
     throw new Error("Las dos firmas tienen más de 3 h de diferencia: el contrato las rechazaría.");
+  }
+  if (Math.abs(pares[0].f.reporte.dataTime - pares[1].f.reporte.dataTime) > MAX_DATA_SPREAD) {
+    throw new Error("Los dos satélites vieron el incendio con más de 3 h de diferencia: no es la misma pasada y el contrato lo rechazaría. Hay que esperar una pasada en la que lo vean los dos.");
   }
   // El contrato exige que cada reporte lo autorice el oráculo de ese sensor: se comprueba antes de enviar.
   for (const { f } of pares) {
