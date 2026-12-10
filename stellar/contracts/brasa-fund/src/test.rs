@@ -887,6 +887,45 @@ fn si_la_tesoreria_no_puede_recibir_la_donacion_directa_llega_entera() {
 }
 
 #[test]
+fn el_donante_firma_lo_mismo_llegue_o_no_la_comision_a_la_tesoreria() {
+    let (c, mock, s1, _) = con_moneda_de_prueba();
+    for tesoreria_bloqueada in [false, true] {
+        if tesoreria_bloqueada {
+            mock.block(&c.treasury);
+        }
+        let antes = c.token.balance(&s1);
+        // Solo estas dos transferencias, firmadas por el donante: el aporte al cuartel y la
+        // comisión al contrato. Si hiciera falta otra firma suya, la donación fallaría.
+        let aporte = MockAuthInvoke {
+            contract: &c.token.address,
+            fn_name: "transfer",
+            args: (c.donor.clone(), s1.clone(), 100 * USDC).into_val(&c.env),
+            sub_invokes: &[],
+        };
+        let comision = MockAuthInvoke {
+            contract: &c.token.address,
+            fn_name: "transfer",
+            args: (c.donor.clone(), c.fund_id.clone(), 5 * USDC).into_val(&c.env),
+            sub_invokes: &[],
+        };
+        let subs = [aporte, comision];
+        c.env.mock_auths(&[MockAuth {
+            address: &c.donor,
+            invoke: &MockAuthInvoke {
+                contract: &c.fund_id,
+                fn_name: "donate_to_recipient",
+                args: (c.donor.clone(), id(&c.env, 11), 100 * USDC, true).into_val(&c.env),
+                sub_invokes: &subs,
+            },
+        }]);
+        c.fund.donate_to_recipient(&c.donor, &id(&c.env, 11), &(100 * USDC), &true);
+        let llega = if tesoreria_bloqueada { 105 } else { 100 };
+        assert_eq!(c.token.balance(&s1), antes + llega * USDC);
+        c.env.mock_all_auths();
+    }
+}
+
+#[test]
 fn un_donante_sin_saldo_para_la_comision_no_dona_directo() {
     let (c, mock, s1, _) = con_moneda_de_prueba();
     let justo = Address::generate(&c.env);

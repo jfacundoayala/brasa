@@ -505,12 +505,15 @@ fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, walle
     if fee == 0 {
         return 0;
     }
-    if !matches!(token.try_transfer(donor, &cfg.treasury, &fee), Ok(Ok(()))) {
-        token.transfer(donor, wallet, &fee);
-        return 0;
+    // La comisión pasa primero por el contrato: así el donante firma siempre las mismas dos
+    // transferencias, llegue o no a la tesorería, y el desvío al destinatario no necesita su firma.
+    let me = env.current_contract_address();
+    token.transfer(donor, &me, &fee);
+    let sent = forward_fee(env, cfg, token, fee);
+    if sent == 0 {
+        token.transfer(&me, wallet, &fee);
     }
-    FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
-    fee
+    sent
 }
 
 /// Pasa a la tesorería la comisión que el donante ya dejó en el contrato y devuelve lo que salió.
