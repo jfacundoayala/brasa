@@ -19,8 +19,8 @@ Todo lo que hay para ver de brasa, en un solo lugar. El proyecto nació en el Ha
 
 | Carpeta | Qué tiene |
 |---|---|
-| [`stellar/`](../stellar) | El contrato `brasa-fund` y sus 32 tests |
-| [`relayer/`](../relayer) | El oráculo que lee los datos de la NASA, los pasa por las capas de detección y reporta, con 65 tests |
+| [`stellar/`](../stellar) | El contrato `brasa-fund` y sus 46 tests |
+| [`relayer/`](../relayer) | El oráculo que lee los datos de la NASA, los pasa por las capas de detección y reporta, con 71 tests |
 | [`web/`](../web) | La web publicada |
 | [`relayer/sample-data/`](../relayer/sample-data) | Datos de la NASA guardados y los mapas de fuentes fijas y uso del suelo |
 | [`avalanche/`](../avalanche) | La primera versión del contrato, en Solidity |

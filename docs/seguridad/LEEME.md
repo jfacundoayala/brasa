@@ -9,7 +9,25 @@ Antes de publicarlo en la red de prueba se revisó con las guías de seguridad p
 - Las demoras se podían fijar en cero. Ahora tienen un mínimo de 1 hora.
 - Una zona se podía crear sin tope por incendio. Ahora el tope es obligatorio.
 
-Tests: 32 del contrato y 65 del oráculo.
+Tests: 46 del contrato y 71 del oráculo.
+
+### Auditoría Soroban del 9/12/2026
+
+Sin hallazgos críticos ni altos. Cada arreglo tiene su prueba en `stellar/contracts/brasa-fund/src/test.rs`. El contrato desplegado es la versión anterior; estos arreglos llegan con el próximo despliegue.
+
+| Hallazgo | Severidad | Estado | Prueba |
+|---|---|---|---|
+| H-01. Con demoras de 1 hora, una federación comprometida cambiaba los dos oráculos en 3 horas | Medio | Arreglado: la demora de oráculos tiene un piso de 2 días (6 días para cambiar los dos) | `la_federacion_tarda_dias_en_cambiar_los_dos_oraculos`, `las_demoras_tienen_piso_y_techo` |
+| H-02. Un monto enorme abortaba la cuenta de la comisión en vez de devolver un error | Bajo | Arreglado: cuentas con `checked_*` y error `AmountTooLarge` (#20) | `un_monto_enorme_devuelve_error_en_vez_de_abortar` |
+| H-03. Costos extremos al crear una zona abortaban en vez de devolver `BadConfig` | Bajo | Arreglado: la suma va después de acotar cada costo | `costos_extremos_al_crear_una_zona_dan_error_en_vez_de_abortar` |
+| H-04. La billetera de una credencial o la tesorería podían ser el propio contrato y el USDC quedaba trabado | Bajo | Arreglado: se rechazan | `el_propio_contrato_no_puede_ser_billetera_ni_tesoreria` |
+| H-05. Si la tesorería no podía recibir, toda donación directa fallaba | Bajo | Arreglado: la comisión va al destinatario; el donante la paga igual | `si_la_tesoreria_no_puede_recibir_la_donacion_directa_llega_entera`, `un_donante_sin_saldo_para_la_comision_no_dona_directo` |
+| H-06. Nada impedía que la federación fuera uno de los oráculos | Info | Arreglado: se rechaza al desplegar, al proponer una clave y al aceptar un traspaso. Que `usdc` sea el USDC correcto lo comprueba quien despliega | `la_federacion_nunca_es_un_oraculo` |
+| H-07. Cada oráculo autoriza solo su reporte, no el par | Info | Decisión de diseño: cada reporte es una observación propia y combinar dos genuinos no cambia la regla (frescura, 3 h entre reportes y dato nuevo) | `hacen_falta_las_dos_firmas` |
+| H-08. No hay función de retiro ni de actualización | Info | Decisión de diseño: es la promesa del fondo. Un USDC enviado directo al contrato, sin `donate_to_zone`, queda trabado | — |
+| H-09. Las lecturas no renovaban la vigencia del contrato | Info | Arreglado: las lecturas también la renuevan | `leer_el_fondo_renueva_la_vigencia_del_contrato` |
+| H-10. soroban-sdk 29.0.1 con la 30 ya publicada | Info | Se queda en 29: ningún arreglo lo necesita | — |
+| H-11. Faltaban pruebas de firma de otra cuenta | Info | Arreglado: pruebas nuevas | `solo_la_cuenta_nombrada_acepta_la_federacion`, `solo_la_federacion_cancela_una_propuesta_de_oraculo`, `un_cuartel_de_otra_zona_no_se_asigna_ni_cobra` |
 
 Lo que sigue en este documento es la historia de la primera versión del contrato, escrita en Solidity ([`avalanche/`](../../avalanche/README.md)).
 
