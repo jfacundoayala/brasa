@@ -66,7 +66,7 @@ Contrato (Rust, con la [CLI de Stellar](https://developers.stellar.org/docs/tool
 
 ```bash
 cd stellar
-cargo test                # 46 tests
+cargo test                # 47 tests
 stellar contract build    # target/wasm32v1-none/release/brasa_fund.wasm
 ```
 
@@ -101,7 +101,7 @@ Cómo reportar un incendio con cada oráculo en su máquina, verificar un pago o
 ## Estructura
 
 ```
-stellar/     el contrato brasa-fund (Rust, Soroban) y sus 46 tests
+stellar/     el contrato brasa-fund (Rust, Soroban) y sus 47 tests
 relayer/     el oráculo
   src/         firms.mjs (baja y filtra FIRMS), capas.mjs (las seis capas), incendios.mjs (agrupa
                y cruza los satélites), stellar.mjs (firma y envía los reportes), verificar.mjs (huella),
