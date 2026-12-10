@@ -47,6 +47,10 @@ pub const MAX_ASSIGNMENT: u64 = 30 * DAY;
 pub const MAX_DELAY: u64 = 30 * DAY;
 /// Piso de las dos demoras: sin él, una demora de cero dejaría la regla pública sin efecto.
 pub const MIN_DELAY: u64 = HOUR;
+/// Piso propio de la demora de oráculos. Se cambian de a uno y entre un cambio y la propuesta
+/// siguiente hay otra demora: reemplazar los dos lleva tres demoras. Con 1 hora eran 3 horas;
+/// con 2 días son 6 días públicos para cancelar una propuesta que no hizo la federación.
+pub const MIN_ORACLE_DELAY: u64 = 2 * DAY;
 /// Techo del tope por evento de una zona: 1.000.000 USDC (7 decimales). Supuesto del equipo.
 pub const MAX_PER_EVENT: i128 = 1_000_000 * 10_000_000;
 /// Plazo para aceptar un traspaso de federación. Pasado ese plazo hay que proponerlo de nuevo.
@@ -217,6 +221,8 @@ pub enum Error {
     ProposalExpired = 17,
     RotationInProgress = 18,
     NotInitialized = 19,
+    /// Un monto tan grande que la cuenta de la comisión se pasa del rango de `i128`.
+    AmountTooLarge = 20,
 }
 
 // ------------------------------------------------------------------ eventos
@@ -446,17 +452,23 @@ fn require_federation(env: &Env) {
     federation(env).require_auth();
 }
 
-fn fee_of(cfg: &Config, amount: i128) -> i128 {
-    (amount * cfg.fee_bps as i128 + 9999) / 10000
+/// Comisión redondeada hacia arriba. Con montos enormes devuelve un error en vez de abortar.
+fn fee_of(cfg: &Config, amount: i128) -> Result<i128, Error> {
+    amount
+        .checked_mul(cfg.fee_bps as i128)
+        .and_then(|x| x.checked_add(9999))
+        .map(|x| x / 10000)
+        .ok_or(Error::AmountTooLarge)
 }
 
 fn split_of(cfg: &Config, amount: i128, cover_fee: bool) -> Result<Split, Error> {
     if amount <= 0 {
         return Err(Error::BelowMinDonation);
     }
-    let fee = fee_of(cfg, amount);
+    let fee = fee_of(cfg, amount)?;
     if cover_fee {
-        Ok(Split { net: amount, fee, total: amount + fee })
+        let total = amount.checked_add(fee).ok_or(Error::AmountTooLarge)?;
+        Ok(Split { net: amount, fee, total })
     } else {
         if fee > amount {
             return Err(Error::BelowMinDonation);
@@ -485,14 +497,20 @@ fn active_of(env: &Env, list: &Vec<BytesN<32>>) -> Vec<(BytesN<32>, Address)> {
     out
 }
 
-/// Cobra la comisión de una donación directa. El donante la paga sí o sí: si no le alcanza, la
-/// donación entera falla.
-fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, fee: i128) {
+/// Cobra la comisión de una donación directa y devuelve la que llegó a la tesorería. El donante la
+/// paga sí o sí: si no le alcanza, la donación entera falla. La tesorería no se puede cambiar: si
+/// no puede recibir (por ejemplo, perdió la línea de confianza de USDC), la comisión va al
+/// destinatario en vez de trabar para siempre las donaciones directas.
+fn take_fee(env: &Env, cfg: &Config, token: &TokenClient, donor: &Address, wallet: &Address, fee: i128) -> i128 {
     if fee == 0 {
-        return;
+        return 0;
     }
-    token.transfer(donor, &cfg.treasury, &fee);
+    if !matches!(token.try_transfer(donor, &cfg.treasury, &fee), Ok(Ok(()))) {
+        token.transfer(donor, wallet, &fee);
+        return 0;
+    }
     FeeTaken { treasury: cfg.treasury.clone(), amount: fee }.publish(env);
+    fee
 }
 
 /// Pasa a la tesorería la comisión que el donante ya dejó en el contrato y devuelve lo que salió.
@@ -591,11 +609,16 @@ impl BrasaFund {
         recipient_delay: u64,
         oracle_delay: u64,
     ) {
+        // La federación no puede ser un oráculo (con una rotación tendría los dos), y la tesorería no
+        // puede ser el propio contrato (la comisión quedaría trabada: no hay función de retiro).
         if oracle0 == oracle1
+            || federation == oracle0
+            || federation == oracle1
+            || treasury == env.current_contract_address()
             || fee_bps > MAX_FEE_BPS
             || min_donation <= 0
             || !(MIN_DELAY..=MAX_DELAY).contains(&recipient_delay)
-            || !(MIN_DELAY..=MAX_DELAY).contains(&oracle_delay)
+            || !(MIN_ORACLE_DELAY..=MAX_DELAY).contains(&oracle_delay)
         {
             panic_with_error!(&env, Error::BadConfig);
         }
@@ -641,6 +664,9 @@ impl BrasaFund {
         let next = pending.account;
         next.require_auth();
         bump_instance(&env);
+        if next == oracle(&env, 0) || next == oracle(&env, 1) {
+            return Err(Error::BadConfig);
+        }
         let previous = federation(&env);
         store.set(&DataKey::Federation, &next);
         store.remove(&DataKey::PendingFederation);
@@ -656,7 +682,7 @@ impl BrasaFund {
     pub fn propose_oracle(env: Env, sensor: u32, signer: Address) -> Result<(), Error> {
         require_federation(&env);
         bump_instance(&env);
-        if sensor > 1 || signer == oracle(&env, 0) || signer == oracle(&env, 1) {
+        if sensor > 1 || signer == oracle(&env, 0) || signer == oracle(&env, 1) || signer == federation(&env) {
             return Err(Error::BadConfig);
         }
         let cfg = config(&env);
@@ -741,15 +767,18 @@ impl BrasaFund {
             return Err(Error::ZoneExists);
         }
         let in_range = |c: i128| (0..=MAX_COST_PER_HA).contains(&c);
-        let cost_per_ha = cost_combat_per_ha + cost_logistics_per_ha + cost_assist_per_ha;
         if !(1..=MAX_MIN_HOTSPOTS).contains(&min_hotspots)
             || !(1..=MAX_PER_EVENT).contains(&max_per_event)
             || !(MIN_COOLDOWN..=MAX_COOLDOWN).contains(&cooldown)
             || !in_range(cost_combat_per_ha)
             || !in_range(cost_logistics_per_ha)
             || !in_range(cost_assist_per_ha)
-            || cost_per_ha == 0
         {
+            return Err(Error::BadConfig);
+        }
+        // Se suma recién con los tres costos acotados: así no se pasa del rango.
+        let cost_per_ha = cost_combat_per_ha + cost_logistics_per_ha + cost_assist_per_ha;
+        if cost_per_ha == 0 {
             return Err(Error::BadConfig);
         }
         save_zone(
@@ -786,7 +815,10 @@ impl BrasaFund {
         require_federation(&env);
         bump_instance(&env);
         load_zone(&env, &zone_id)?;
-        if env.storage().persistent().has(&DataKey::Recipient(id.clone())) {
+        // Un pago al propio contrato bajaría el saldo de la zona y dejaría el USDC trabado.
+        if env.storage().persistent().has(&DataKey::Recipient(id.clone()))
+            || wallet == env.current_contract_address()
+        {
             return Err(Error::BadConfig);
         }
         let key = group_key(kind, &zone_id);
@@ -880,6 +912,7 @@ impl BrasaFund {
     /// y la comisión sale de ahí. Si es verdadero, `amount` es lo que llega y el donante suma
     /// la comisión. La comisión se redondea hacia arriba.
     pub fn quote_split(env: Env, amount: i128, cover_fee: bool) -> Result<Split, Error> {
+        bump_instance(&env);
         split_of(&config(&env), amount, cover_fee)
     }
 
@@ -939,8 +972,10 @@ impl BrasaFund {
         }
         let token = TokenClient::new(&env, &cfg.usdc);
         token.transfer(&donor, &r.wallet, &split.net);
-        take_fee(&env, &cfg, &token, &donor, split.fee);
-        Donated { target_id: recipient_id, donor, net: split.net, fee: split.fee, direct: true }.publish(&env);
+        let fee = take_fee(&env, &cfg, &token, &donor, &r.wallet, split.fee);
+        // Lo que no pudo ir a la tesorería le llegó al destinatario.
+        let net = split.net + (split.fee - fee);
+        Donated { target_id: recipient_id, donor, net, fee, direct: true }.publish(&env);
         Ok(())
     }
 
@@ -948,6 +983,7 @@ impl BrasaFund {
     /// Meta de un incendio con `hotspots` focos en una zona (regla pública):
     /// superficie = focos × 14 ha; meta = superficie × (combate + logística + asistencia) por hectárea.
     pub fn preview_target(env: Env, zone_id: BytesN<32>, hotspots: u32) -> Result<Target, Error> {
+        bump_instance(&env);
         Ok(target_of(&load_zone(&env, &zone_id)?, hotspots))
     }
 
@@ -1051,19 +1087,25 @@ impl BrasaFund {
     }
 
     // -------------------------------------------------------------- lecturas
+    // Las lecturas también renuevan la vigencia del contrato: un fondo que solo se consulta no se
+    // archiva.
     pub fn config(env: Env) -> Config {
+        bump_instance(&env);
         config(&env)
     }
 
     pub fn federation(env: Env) -> Address {
+        bump_instance(&env);
         federation(&env)
     }
 
     pub fn pending_federation(env: Env) -> Option<PendingFederation> {
+        bump_instance(&env);
         env.storage().instance().get(&DataKey::PendingFederation)
     }
 
     pub fn oracle(env: Env, sensor: u32) -> Result<Address, Error> {
+        bump_instance(&env);
         if sensor > 1 {
             return Err(Error::BadConfig);
         }
@@ -1071,35 +1113,43 @@ impl BrasaFund {
     }
 
     pub fn pending_oracle(env: Env, sensor: u32) -> Option<PendingOracle> {
+        bump_instance(&env);
         pending_oracle(&env, sensor)
     }
 
     pub fn event_count(env: Env) -> u64 {
+        bump_instance(&env);
         env.storage().instance().get(&DataKey::EventCount).unwrap_or(0)
     }
 
     pub fn zone(env: Env, zone_id: BytesN<32>) -> Result<Zone, Error> {
+        bump_instance(&env);
         load_zone(&env, &zone_id)
     }
 
     pub fn zone_balance(env: Env, zone_id: BytesN<32>) -> Result<i128, Error> {
+        bump_instance(&env);
         Ok(load_zone(&env, &zone_id)?.balance)
     }
 
     pub fn recipient(env: Env, id: BytesN<32>) -> Result<Recipient, Error> {
+        bump_instance(&env);
         load_recipient(&env, &id)
     }
 
     pub fn station_ids(env: Env, zone_id: BytesN<32>) -> Vec<BytesN<32>> {
+        bump_instance(&env);
         load_list(&env, &DataKey::Stations(zone_id))
     }
 
     pub fn assistance_ids(env: Env, zone_id: BytesN<32>) -> Vec<BytesN<32>> {
+        bump_instance(&env);
         load_list(&env, &DataKey::Assistance(zone_id))
     }
 
     /// Cuarteles asignados al incendio de la zona y hasta cuándo vale la asignación.
     pub fn responders(env: Env, zone_id: BytesN<32>) -> Assignment {
+        bump_instance(&env);
         load_assignment(&env, &zone_id)
     }
 }

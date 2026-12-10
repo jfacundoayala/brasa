@@ -237,6 +237,7 @@ export function errorStellar(texto: string): string | null {
   const bajo = texto.toLowerCase();
   const n = /error\(contract, #(\d+)\)/i.exec(texto)?.[1];
   if (n === "7") return "El monto es menor que la donación mínima del fondo.";
+  if (n === "20") return "El monto es demasiado grande.";
   if (n === "2") return "El fondo no tiene cargada esta zona.";
   if (n === "5") return "Ese destinatario no está activo.";
   if (n === "13") return "Ese destinatario todavía no puede recibir. Su alta está en espera.";

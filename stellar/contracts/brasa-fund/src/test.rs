@@ -4,14 +4,15 @@ extern crate std;
 use crate::*;
 use soroban_sdk::{
     contract, contractimpl, contracttype,
-    testutils::{storage::Persistent as _, Address as _, Ledger as _, MockAuth, MockAuthInvoke},
+    testutils::{storage::Instance as _, storage::Persistent as _, Address as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::StellarAssetClient,
-    Address, BytesN, Env, IntoVal, Vec,
+    Address, BytesN, Env, IntoVal, InvokeError, Val, Vec,
 };
 
 const USDC: i128 = 10_000_000; // 7 decimales
 const T0: u64 = 1_800_000_000;
 const DELAY: u64 = 3600;
+const ORACLE_DELAY: u64 = MIN_ORACLE_DELAY;
 const COOLDOWN: u64 = MIN_COOLDOWN;
 
 fn id(env: &Env, n: u8) -> BytesN<32> {
@@ -57,7 +58,7 @@ fn base(mock: bool) -> Ctx {
             oracle0.clone(),
             oracle1.clone(),
             DELAY,
-            DELAY,
+            ORACLE_DELAY,
         ),
     );
     Ctx {
@@ -122,17 +123,16 @@ fn guarda_la_configuracion() {
 #[should_panic]
 fn no_acepta_comision_mayor_al_5_por_ciento() {
     let env = Env::default();
-    let a = Address::generate(&env);
-    let b = Address::generate(&env);
-    env.register(BrasaFund, (a.clone(), a.clone(), 501u32, USDC, a.clone(), a.clone(), b, DELAY, DELAY));
+    let (a, f, b) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    env.register(BrasaFund, (a.clone(), a.clone(), 501u32, USDC, f, a.clone(), b, DELAY, ORACLE_DELAY));
 }
 
 #[test]
 #[should_panic]
 fn no_acepta_dos_oraculos_iguales() {
     let env = Env::default();
-    let a = Address::generate(&env);
-    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), a.clone(), DELAY, DELAY));
+    let (a, f) = (Address::generate(&env), Address::generate(&env));
+    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, f, a.clone(), a.clone(), DELAY, ORACLE_DELAY));
 }
 
 // ------------------------------------------------------------------ zonas y credenciales
@@ -535,7 +535,7 @@ fn con_moneda_de_prueba() -> (Ctx, MockTokenClient<'static>, Address, Address) {
             c.oracle0.clone(),
             c.oracle1.clone(),
             DELAY,
-            DELAY,
+            ORACLE_DELAY,
         ),
     );
     c.fund = BrasaFundClient::new(&c.env, &c.fund_id);
@@ -623,10 +623,10 @@ fn una_propuesta_vencida_no_traba_la_rotacion_del_otro_sensor() {
     let c = base(true);
     c.fund.propose_oracle(&1, &Address::generate(&c.env));
     // Mientras está vigente, traba.
-    c.env.ledger().set_timestamp(T0 + DELAY + ORACLE_PROPOSAL_WINDOW);
+    c.env.ledger().set_timestamp(T0 + ORACLE_DELAY + ORACLE_PROPOSAL_WINDOW);
     assert_eq!(c.fund.try_propose_oracle(&0, &Address::generate(&c.env)), Err(Ok(Error::RotationInProgress)));
     // Vencida, se limpia sola al proponer para el otro sensor.
-    c.env.ledger().set_timestamp(T0 + DELAY + ORACLE_PROPOSAL_WINDOW + 1);
+    c.env.ledger().set_timestamp(T0 + ORACLE_DELAY + ORACLE_PROPOSAL_WINDOW + 1);
     let nuevo = Address::generate(&c.env);
     c.fund.propose_oracle(&0, &nuevo);
     assert_eq!(c.fund.pending_oracle(&1), None);
@@ -635,19 +635,26 @@ fn una_propuesta_vencida_no_traba_la_rotacion_del_otro_sensor() {
 
 #[test]
 fn las_demoras_tienen_piso_y_techo() {
-    for (rd, od) in [(MIN_DELAY - 1, DELAY), (DELAY, MIN_DELAY - 1), (0, 0), (MAX_DELAY + 1, DELAY), (DELAY, MAX_DELAY + 1)] {
+    for (rd, od) in [
+        (MIN_DELAY - 1, ORACLE_DELAY),
+        (DELAY, MIN_ORACLE_DELAY - 1),
+        (DELAY, DELAY),
+        (0, 0),
+        (MAX_DELAY + 1, ORACLE_DELAY),
+        (DELAY, MAX_DELAY + 1),
+    ] {
         let env = Env::default();
-        let a = Address::generate(&env);
-        let b = Address::generate(&env);
+        let (a, f, b) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b.clone(), rd, od));
+            env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, f.clone(), a.clone(), b.clone(), rd, od));
         }));
         assert!(r.is_err(), "aceptó demoras {rd} y {od}");
     }
-    let env = Env::default();
-    let a = Address::generate(&env);
-    let b = Address::generate(&env);
-    env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, a.clone(), a.clone(), b, MIN_DELAY, MAX_DELAY));
+    for (rd, od) in [(MIN_DELAY, MIN_ORACLE_DELAY), (MAX_DELAY, MAX_DELAY)] {
+        let env = Env::default();
+        let (a, f, b) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+        env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, f, a.clone(), b, rd, od));
+    }
 }
 
 #[test]
@@ -661,12 +668,12 @@ fn rotacion_de_oraculos_con_demora() {
     // De a una por vez.
     assert_eq!(c.fund.try_propose_oracle(&1, &Address::generate(&c.env)), Err(Ok(Error::RotationInProgress)));
     assert_eq!(c.fund.try_accept_oracle(&0), Err(Ok(Error::NotYetActive)));
-    c.env.ledger().set_timestamp(T0 + DELAY);
+    c.env.ledger().set_timestamp(T0 + ORACLE_DELAY);
     c.fund.accept_oracle(&0);
     assert_eq!(c.fund.oracle(&0), nuevo);
     // Tras un cambio hay que esperar otra demora para proponer el siguiente.
     assert_eq!(c.fund.try_propose_oracle(&1, &Address::generate(&c.env)), Err(Ok(Error::RotationInProgress)));
-    c.env.ledger().set_timestamp(T0 + 2 * DELAY);
+    c.env.ledger().set_timestamp(T0 + 2 * ORACLE_DELAY);
     c.fund.propose_oracle(&1, &Address::generate(&c.env));
     c.fund.cancel_oracle(&1);
     assert_eq!(c.fund.try_cancel_oracle(&1), Err(Ok(Error::NothingPending)));
@@ -676,7 +683,7 @@ fn rotacion_de_oraculos_con_demora() {
 fn una_propuesta_de_oraculo_vence() {
     let c = base(true);
     c.fund.propose_oracle(&1, &Address::generate(&c.env));
-    c.env.ledger().set_timestamp(T0 + DELAY + ORACLE_PROPOSAL_WINDOW + 1);
+    c.env.ledger().set_timestamp(T0 + ORACLE_DELAY + ORACLE_PROPOSAL_WINDOW + 1);
     assert_eq!(c.fund.try_accept_oracle(&1), Err(Ok(Error::ProposalExpired)));
     assert_eq!(c.fund.oracle(&1), c.oracle1);
 }
@@ -767,4 +774,204 @@ fn un_donante_sin_saldo_para_la_comision_no_dona() {
     assert!(c.fund.try_donate_to_zone(&justo, &c.zone, &(100 * USDC), &true).is_err());
     assert_eq!(c.token.balance(&justo), 100 * USDC);
     assert_eq!(c.token.balance(&c.treasury), 50 * USDC);
+}
+
+// ------------------------------------------------------------------ auditoría del 9/12/2026
+/// Firma de una cuenta para una llamada al fondo, para probar quién puede hacer qué.
+fn firma<'a>(c: &'a Ctx, quien: &'a Address, fn_name: &'a str, args: Vec<Val>) -> MockAuth<'a> {
+    let invoke = std::boxed::Box::leak(std::boxed::Box::new(MockAuthInvoke {
+        contract: &c.fund_id,
+        fn_name,
+        args,
+        sub_invokes: &[],
+    }));
+    MockAuth { address: quien, invoke }
+}
+
+#[test]
+fn la_federacion_tarda_dias_en_cambiar_los_dos_oraculos() {
+    // Con la demora de 1 hora la federación reemplazaba los dos oráculos en 3 horas: ya no se despliega así.
+    let env = Env::default();
+    let (a, f, b) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, f.clone(), a.clone(), b.clone(), DELAY, MIN_DELAY));
+    }));
+    assert!(r.is_err(), "aceptó una demora de oráculos de {MIN_DELAY} s");
+    // Con el piso de 2 días, cambiar los dos lleva 6 días públicos.
+    let c = base(true);
+    let (n0, n1) = (Address::generate(&c.env), Address::generate(&c.env));
+    c.fund.propose_oracle(&0, &n0);
+    c.env.ledger().set_timestamp(T0 + 3 * HOUR);
+    assert_eq!(c.fund.try_accept_oracle(&0), Err(Ok(Error::NotYetActive)));
+    c.env.ledger().set_timestamp(T0 + MIN_ORACLE_DELAY);
+    c.fund.accept_oracle(&0);
+    c.env.ledger().set_timestamp(T0 + 2 * MIN_ORACLE_DELAY - 1);
+    assert_eq!(c.fund.try_propose_oracle(&1, &n1), Err(Ok(Error::RotationInProgress)));
+    c.env.ledger().set_timestamp(T0 + 2 * MIN_ORACLE_DELAY);
+    c.fund.propose_oracle(&1, &n1);
+    c.env.ledger().set_timestamp(T0 + 3 * MIN_ORACLE_DELAY - 1);
+    assert_eq!(c.fund.try_accept_oracle(&1), Err(Ok(Error::NotYetActive)));
+    c.env.ledger().set_timestamp(T0 + 3 * MIN_ORACLE_DELAY);
+    c.fund.accept_oracle(&1);
+    assert_eq!((c.fund.oracle(&0), c.fund.oracle(&1)), (n0, n1));
+}
+
+#[test]
+fn un_monto_enorme_devuelve_error_en_vez_de_abortar() {
+    let (c, ..) = ready();
+    let enorme = i128::MAX / 2;
+    assert_eq!(c.fund.try_quote_split(&enorme, &true), Err(Ok(Error::AmountTooLarge)));
+    assert_eq!(c.fund.try_quote_split(&enorme, &false), Err(Ok(Error::AmountTooLarge)));
+    assert_eq!(c.fund.try_donate_to_zone(&c.donor, &c.zone, &enorme, &true), Err(Ok(Error::AmountTooLarge)));
+    assert_eq!(
+        c.fund.try_donate_to_recipient(&c.donor, &id(&c.env, 11), &enorme, &false),
+        Err(Ok(Error::AmountTooLarge))
+    );
+    // El monto más grande cuya comisión entra en i128 se sigue cotizando.
+    let mayor = (i128::MAX - 9999) / 500;
+    assert_eq!(c.fund.quote_split(&mayor, &false).total, mayor);
+}
+
+#[test]
+fn costos_extremos_al_crear_una_zona_dan_error_en_vez_de_abortar() {
+    let c = base(true);
+    for (combate, logistica, asistencia) in
+        [(i128::MAX, 1, 0), (1, i128::MAX, 1), (MAX_COST_PER_HA, MAX_COST_PER_HA, i128::MAX)]
+    {
+        assert_eq!(
+            c.fund.try_create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &combate, &logistica, &asistencia),
+            Err(Ok(Error::BadConfig))
+        );
+    }
+    // Los tres costos en el tope suman sin pasarse.
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &MAX_COST_PER_HA, &MAX_COST_PER_HA, &MAX_COST_PER_HA);
+    assert_eq!(c.fund.preview_target(&c.zone, &1).target, 14 * 3 * MAX_COST_PER_HA);
+}
+
+#[test]
+fn el_propio_contrato_no_puede_ser_billetera_ni_tesoreria() {
+    let c = base(true);
+    c.fund.create_zone(&c.zone, &c.polygon, &3, &COOLDOWN, &USDC, &USDC, &0, &0);
+    assert_eq!(
+        c.fund.try_add_recipient(&id(&c.env, 11), &c.zone, &Kind::Station, &c.fund_id),
+        Err(Ok(Error::BadConfig))
+    );
+    // La dirección de un contrato se conoce antes de desplegarlo: no puede ser su tesorería.
+    for tesoreria_es_el_fondo in [true, false] {
+        let env = Env::default();
+        let (a, f, o0, o1, aqui) = (
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+        );
+        let tesoreria = if tesoreria_es_el_fondo { aqui.clone() } else { a.clone() };
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            env.register_at(&aqui, BrasaFund, (a.clone(), tesoreria.clone(), 500u32, USDC, f, o0, o1, DELAY, ORACLE_DELAY));
+        }));
+        assert_eq!(r.is_err(), tesoreria_es_el_fondo);
+    }
+}
+
+#[test]
+fn si_la_tesoreria_no_puede_recibir_la_donacion_directa_llega_entera() {
+    let (c, mock, s1, _) = con_moneda_de_prueba();
+    mock.block(&c.treasury);
+    let (donante, tesoreria) = (c.token.balance(&c.donor), c.token.balance(&c.treasury));
+    c.fund.donate_to_recipient(&c.donor, &id(&c.env, 11), &(100 * USDC), &true);
+    // El donante paga el total igual; la comisión que no puede ir a la tesorería le llega al cuartel.
+    assert_eq!(c.token.balance(&c.donor), donante - 105 * USDC);
+    assert_eq!(c.token.balance(&s1), 105 * USDC);
+    assert_eq!(c.token.balance(&c.treasury), tesoreria);
+}
+
+#[test]
+fn un_donante_sin_saldo_para_la_comision_no_dona_directo() {
+    let (c, mock, s1, _) = con_moneda_de_prueba();
+    let justo = Address::generate(&c.env);
+    mock.mint(&justo, &(100 * USDC));
+    for tesoreria_bloqueada in [false, true] {
+        if tesoreria_bloqueada {
+            mock.block(&c.treasury);
+        }
+        // Tiene para el aporte y no para la comisión: la donación entera falla, no entra "gratis".
+        assert!(c.fund.try_donate_to_recipient(&justo, &id(&c.env, 11), &(100 * USDC), &true).is_err());
+        assert_eq!(c.token.balance(&justo), 100 * USDC);
+        assert_eq!(c.token.balance(&s1), 0);
+    }
+}
+
+#[test]
+fn la_federacion_nunca_es_un_oraculo() {
+    // Al desplegar.
+    let env = Env::default();
+    let (a, o0, o1) = (Address::generate(&env), Address::generate(&env), Address::generate(&env));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.register(BrasaFund, (a.clone(), a.clone(), 500u32, USDC, o0.clone(), o0.clone(), o1.clone(), DELAY, ORACLE_DELAY));
+    }));
+    assert!(r.is_err());
+    // Al proponer una clave.
+    let c = base(true);
+    assert_eq!(c.fund.try_propose_oracle(&0, &c.federation), Err(Ok(Error::BadConfig)));
+    // Al aceptar un traspaso.
+    c.fund.transfer_federation(&Some(c.oracle1.clone()));
+    assert_eq!(c.fund.try_accept_federation(), Err(Ok(Error::BadConfig)));
+    assert_eq!(c.fund.federation(), c.federation);
+}
+
+#[test]
+fn leer_el_fondo_renueva_la_vigencia_del_contrato() {
+    let (c, ..) = ready();
+    // 100 días sin escrituras: sin renovar, al contrato le quedarían unos 20.
+    let seq = c.env.ledger().sequence();
+    c.env.ledger().set_sequence_number(seq + 100 * LEDGERS_PER_DAY);
+    c.fund.config();
+    let ttl = c.env.as_contract(&c.fund_id, || c.env.storage().instance().get_ttl());
+    assert!(ttl >= 100 * LEDGERS_PER_DAY, "vigencia de {ttl} ledgers");
+}
+
+#[test]
+fn solo_la_cuenta_nombrada_acepta_la_federacion() {
+    let c = base(true);
+    let nueva = Address::generate(&c.env);
+    c.fund.transfer_federation(&Some(nueva.clone()));
+    // Ni otra cuenta ni la federación actual aceptan por la nueva.
+    for quien in [Address::generate(&c.env), c.federation.clone()] {
+        c.env.mock_auths(&[firma(&c, &quien, "accept_federation", Vec::new(&c.env))]);
+        assert_eq!(c.fund.try_accept_federation(), Err(Err(InvokeError::Abort)));
+    }
+    assert_eq!(c.fund.federation(), c.federation);
+    c.env.mock_auths(&[firma(&c, &nueva, "accept_federation", Vec::new(&c.env))]);
+    c.fund.accept_federation();
+    assert_eq!(c.fund.federation(), nueva);
+}
+
+#[test]
+fn solo_la_federacion_cancela_una_propuesta_de_oraculo() {
+    let c = base(true);
+    c.fund.propose_oracle(&0, &Address::generate(&c.env));
+    let otra = Address::generate(&c.env);
+    c.env.mock_auths(&[firma(&c, &otra, "cancel_oracle", (0u32,).into_val(&c.env))]);
+    assert_eq!(c.fund.try_cancel_oracle(&0), Err(Err(InvokeError::Abort)));
+    assert!(c.fund.pending_oracle(&0).is_some());
+    c.env.mock_auths(&[firma(&c, &c.federation, "cancel_oracle", (0u32,).into_val(&c.env))]);
+    c.fund.cancel_oracle(&0);
+    assert_eq!(c.fund.pending_oracle(&0), None);
+}
+
+#[test]
+fn un_cuartel_de_otra_zona_no_se_asigna_ni_cobra() {
+    let (c, s1, ..) = ready();
+    let otra = id(&c.env, 2);
+    c.fund.create_zone(&otra, &c.polygon, &3, &COOLDOWN, &USDC, &USDC, &0, &0);
+    let ajeno = Address::generate(&c.env);
+    c.fund.add_recipient(&id(&c.env, 31), &otra, &Kind::Station, &ajeno);
+    c.env.ledger().set_timestamp(T0 + 2 * DELAY);
+    let ids = Vec::from_array(&c.env, [id(&c.env, 11), id(&c.env, 31)]);
+    assert_eq!(c.fund.try_set_responders(&c.zone, &ids, &(T0 + DAY)), Err(Ok(Error::BadConfig)));
+    // Sigue la asignación anterior: el pago va solo al cuartel de la zona.
+    c.fund.report_fire(&report(&c, 0, 5), &report(&c, 1, 5));
+    assert_eq!(c.token.balance(&s1), 210 * USDC);
+    assert_eq!(c.token.balance(&ajeno), 0);
 }

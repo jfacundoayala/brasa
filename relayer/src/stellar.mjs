@@ -31,7 +31,7 @@ const ERRORES = {
   1: "BadConfig", 2: "UnknownZone", 3: "ZoneExists", 4: "UnknownRecipient", 5: "RecipientInactive", 6: "TooManyRecipients",
   7: "BelowMinDonation", 8: "BadReports", 9: "StaleReport", 10: "ReportsTooFarApart", 11: "NotEnoughHotspots",
   12: "CooldownActive", 13: "NotYetActive", 14: "WrongPolygon", 15: "NoResponders", 16: "NothingPending",
-  17: "ProposalExpired", 18: "RotationInProgress", 19: "NotInitialized",
+  17: "ProposalExpired", 18: "RotationInProgress", 19: "NotInitialized", 20: "AmountTooLarge",
 };
 const AYUDA = {
   NoResponders: "la federación todavía no asignó cuarteles a este incendio, o la asignación venció (set_responders)",
