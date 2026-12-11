@@ -31,7 +31,7 @@
 4. **Asignación.** La federación indica con `set_responders` qué cuarteles combaten ese incendio, con un vencimiento de 30 días como máximo. Sin asignación, el fondo no paga.
 5. **Pago.** Los dos reportes van juntos a `report_fire`. Cada oráculo es una cuenta de Stellar que autoriza solo su reporte, y la red impide usar dos veces la misma autorización. El contrato verifica la antigüedad de los datos (6 h como máximo, con 3 h de separación entre satélites) y comprueba que cada dato sea nuevo. Toma el menor de los dos conteos, calcula la meta (`preview_target` la muestra antes) y paga hasta esa meta: combate y logística a los cuarteles asignados, asistencia a las entidades de asistencia. Si un destinatario todavía no habilitó USDC en su cuenta, su parte queda en el fondo y los demás cobran igual.
 
-No existe ninguna función para retirar el fondo. Los oráculos se cambian de a uno, con `propose_oracle` y `accept_oracle` y una demora pública.
+No existe ninguna función para retirar el fondo. Los oráculos se cambian de a uno, con `propose_oracle` y `accept_oracle` y una demora pública de 2 días como mínimo: cambiar los dos lleva 6 días.
 
 ### Seis capas para no pagar un fuego falso
 
@@ -47,7 +47,7 @@ No existe ninguna función para retirar el fondo. Los oráculos se cambian de a 
 **Resultados:**
 - **Prueba histórica:** con los focos de Salta de 2012 a 2025, las capas bajan los días con pago posible de 1.088 a 110.
 - **Pago de punta a punta en Stellar, 19/11/2026:** dos reportes de 6 y 5 focos; el contrato tomó 5 y calculó la meta. El fondo de la zona pasó de 950 a 670 USDC en una transacción: 210 al cuartel y 70 a la asistencia. Ese día no había incendios en Salta, así que los focos de la prueba se cargaron a mano; con los datos reales del día el oráculo contó cero y no envió nada.
-- **Tests:** 35 del contrato de Stellar y 71 del oráculo.
+- **Tests:** 46 del contrato de Stellar y 71 del oráculo. La auditoría Soroban del 9/12/2026 y sus arreglos: [`docs/seguridad/LEEME.md`](docs/seguridad/LEEME.md). El contrato desplegado es la versión anterior; estos arreglos llegan con el próximo despliegue.
 
 ## Por qué blockchain
 
@@ -66,7 +66,7 @@ Contrato (Rust, con la [CLI de Stellar](https://developers.stellar.org/docs/tool
 
 ```bash
 cd stellar
-cargo test                # 35 tests
+cargo test                # 47 tests
 stellar contract build    # target/wasm32v1-none/release/brasa_fund.wasm
 ```
 
@@ -96,12 +96,12 @@ Cómo reportar un incendio con cada oráculo en su máquina, verificar un pago o
 | Contrato desplegado en Testnet, con donaciones y pagos en la cadena | El cuartel y la entidad de asistencia son cuentas de prueba |
 | Prueba histórica con los focos de Salta de 2012 a 2025 | Los focos del pago del 19/11 se cargaron a mano |
 | Costo por hectárea con fuentes oficiales, acordado en la entrevista de validación | La zona de prueba usa montos chicos: 4 USDC por hectárea y tope de 500 por incendio |
-| | Los dos oráculos y la federación los operan los autores de brasa. Las demoras son de 1 hora (en el piloto, 48 h y 72 h) |
+| | Los dos oráculos y la federación los operan los autores de brasa. El contrato desplegado tiene demoras de 1 hora; el código actual pide al menos 2 días para cambiar un oráculo (en el piloto, 48 h y 72 h) |
 
 ## Estructura
 
 ```
-stellar/     el contrato brasa-fund (Rust, Soroban) y sus 35 tests
+stellar/     el contrato brasa-fund (Rust, Soroban) y sus 47 tests
 relayer/     el oráculo
   src/         firms.mjs (baja y filtra FIRMS), capas.mjs (las seis capas), incendios.mjs (agrupa
                y cruza los satélites), stellar.mjs (firma y envía los reportes), verificar.mjs (huella),

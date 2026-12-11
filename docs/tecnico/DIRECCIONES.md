@@ -15,7 +15,7 @@
 | Zona `salta` | `c48e22d109fbdc9ea9d09115591b16133717abf8f0faad86b3656f23f0a8de5b` |
 | Comisión y donación mínima | 5 % · 1 USDC |
 | Reglas de la zona de prueba | Mínimo 3 focos · 4 USDC por hectárea (2 combate, 1 logística, 1 asistencia) · tope de 500 USDC por incendio · 1 hora entre pagos |
-| Demoras | 1 hora para un alta y 1 hora para cambiar un oráculo. En el piloto: 72 h y 48 h |
+| Demoras | 1 hora para un alta y 1 hora para cambiar un oráculo. En el piloto: 72 h y 48 h. El código actual pide al menos 2 días para cambiar un oráculo: el contrato desplegado es la versión anterior; estos arreglos llegan con el próximo despliegue. |
 | Pago de punta a punta, 19/11/2026 | [`9789094c…d532`](https://stellar.expert/explorer/testnet/tx/9789094c217e84c3aeb28836751057e77f98bc36a7056af1fd72b3fc445dd532): 280 USDC, 210 al cuartel y 70 a la asistencia. Focos cargados a mano |
 
 Todas las cuentas las opera el equipo y son de prueba.

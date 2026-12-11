@@ -34,6 +34,7 @@ Hoy corre en la red de prueba de Stellar, con USDC de prueba.
 |---|---|
 | Enviar a `report_fire` un reporte inventado | El contrato exige que cada reporte lo autorice la cuenta del oráculo de ese satélite. Son dos cuentas y dos satélites distintos |
 | Usar la clave robada de un oráculo | Un solo reporte no libera nada. La federación cambia ese oráculo con una propuesta pública y una demora |
+| Robar la clave de la federación y cambiar los dos oráculos | Se cambian de a uno, con 2 días de demora como mínimo antes de aplicar cada cambio y entre uno y otro: 6 días públicos en los que la federación legítima cancela con `cancel_oracle` o traspasa el rol. En el contrato desplegado la demora es de 1 hora |
 | Repetir un reporte, o usarlo en otra red o en otro contrato | Cada autorización vale una sola vez, para esa red y ese contrato. Un mismo dato de la NASA libera una sola vez |
 | Liberar con datos viejos | El reporte vale 6 horas, el dato 24 horas y los dos satélites tienen que haber visto el fuego con menos de 3 horas de diferencia |
 | Cobrar de más | La meta es el techo: `focos × 14 ha × costo por hectárea`, con el menor de los dos conteos. Hay un tope por incendio y una espera entre liberaciones |
